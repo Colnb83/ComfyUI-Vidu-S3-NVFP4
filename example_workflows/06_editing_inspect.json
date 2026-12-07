@@ -1,0 +1,169 @@
+{
+  "last_node_id": 4,
+  "last_link_id": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "T8ViduS3LoadModel",
+      "pos": [
+        20,
+        0
+      ],
+      "size": [
+        355,
+        305
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "VIDUS3_MODEL",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ViduS3LoadModel"
+      },
+      "widgets_values": [
+        "editing-mini",
+        "1 · Vidu-S3",
+        "auto",
+        "auto",
+        "auto",
+        "quantized",
+        "single",
+        0
+      ],
+      "color": "#432635",
+      "bgcolor": "#332632"
+    },
+    {
+      "id": 2,
+      "type": "T8ViduS3Inspect",
+      "pos": [
+        465,
+        0
+      ],
+      "size": [
+        330,
+        240
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "VIDUS3_MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "VIDUS3_MODEL",
+          "links": [],
+          "slot_index": 0
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ViduS3Inspect"
+      },
+      "widgets_values": [
+        "check"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "T8ViduS3Release",
+      "pos": [
+        465,
+        295
+      ],
+      "size": [
+        350,
+        120
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "after",
+          "type": "VIDEO",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "status",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ViduS3Release"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "Note",
+      "pos": [
+        20,
+        -215
+      ],
+      "size": [
+        790,
+        145
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "widgets_values": [
+        "权重放在 ComfyUI/models/Vidu-S3，也可以选择已注册的目录。可换同任务的 Pro。检查默认离线。执行后查看缺失项和空闲缓存释放状态。download 和 verify-and-repair 会访问 Hugging Face。"
+      ],
+      "title": "Vidu S3  ·  06 editing inspect"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "VIDUS3_MODEL"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.78,
+      "offset": [
+        50,
+        280
+      ]
+    }
+  },
+  "version": 0.4
+}

@@ -1,0 +1,230 @@
+"""Pinned local exports, offline discovery and resumable verified downloads."""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import threading
+import time
+from contextlib import contextmanager
+
+LOCK = json.loads(Path(__file__).with_name("models.lock.json").read_text(encoding="utf8"))
+MODELS = ("editing-mini", "avatar-mini", "editing-pro", "avatar-pro")
+
+
+class Interrupted(InterruptedError):
+    pass
+
+
+def files_for(model: str, precision="quantized"):
+    if model not in MODELS or precision not in ("bf16", "quantized"):
+        raise ValueError("模型或精度不存在")
+    task = model.split("-")[0]
+    for item in LOCK["files"]:
+        p = item["path"]
+        if "/backbone/" in p and not p.startswith(f"{model}/backbone/{precision}/"):
+            continue
+        if p.startswith("refiner/") and not p.startswith(f"refiner/{task}/"):
+            continue
+        if task != "avatar" and p.startswith(("local/wav2vec/", "audio_vae/")):
+            continue
+        yield item
+
+
+def cached_path(item, cache=None):
+    if not cache:
+        return None
+    repo = item["repo"]
+    folders = Path(cache) / ("models--" + repo.replace("/", "--")) / "snapshots"
+    p = folders / LOCK["revisions"][repo] / item["source"]
+    return p if p.is_file() and p.stat().st_size == item["size"] else None
+
+
+def scan(root, model, precision="quantized"):
+    root = Path(root)
+    entries = list(files_for(model, precision))
+    missing = []
+    partial = 0
+    for f in entries:
+        path = root / f["path"]
+        if not path.is_file() or path.stat().st_size != f["size"]:
+            missing.append(f)
+            try:
+                partial+=min(f["size"],os.stat(str(path)+".part").st_size)
+            except FileNotFoundError:
+                pass
+    return dict(model=model, count=len(entries), total=sum(f["size"] for f in entries),
+                missing=[x["path"] for x in missing], needed=sum(x["size"] for x in missing)-partial, partial=partial,
+                ready=not missing)
+
+
+def digest(path, item, stop=None, report=None):
+    kind, expected = item["digest"].split(":")
+    h = hashlib.sha256() if kind == "sha256" else hashlib.sha1(b"blob %d\0" % item["size"])
+    with path.open("rb") as src:
+        while chunk := src.read(4 << 20):
+            if stop and stop.is_set():
+                raise Interrupted("已暂停校验")
+            h.update(chunk)
+            if report:
+                report(src.tell())
+    return h.hexdigest() == expected
+
+
+@contextmanager
+def acquire_part(part, stop, update):
+    from filelock import FileLock, Timeout
+    lock=FileLock(str(part)+".lock")
+    while not stop.is_set():
+        try:
+            lock.acquire(timeout=.5)
+            break
+        except Timeout:
+            update("waiting",part.stat().st_size if part.exists() else 0)
+    else:
+        raise Interrupted("已暂停")
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def ensure_file(root, item, stop, notify, token=None, cache=None, verify=False):
+    import requests
+    target = root / item["path"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise ValueError("目标文件不能指向模型目录之外")
+    part = target.with_name(target.name + ".part")
+    size = item["size"]
+    def update(stage, amount):
+        notify({"path": item["path"], "stage": stage, "bytes": amount, "size": size})
+    with acquire_part(part,stop,update):
+        if stop.is_set():
+            raise Interrupted("已暂停")
+        if target.is_file() and target.stat().st_size == size:
+            if not verify or digest(target, item, stop, lambda n: update("verify", n)):
+                update("cached", size)
+                return
+        old = cached_path(item, cache)
+        if old and digest(old, item, stop):
+            shutil.copyfile(old, part)
+        repo = item["repo"]
+        url = f"https://huggingface.co/{repo}/resolve/{LOCK['revisions'][repo]}/{item['source']}"
+        headers = {"Accept-Encoding": "identity", "User-Agent": "ViduS3-T8/0.1"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        last_error = ""
+        attempt = 0
+        high_water = part.stat().st_size if part.exists() else 0
+        while attempt < 12:
+            if stop.is_set():
+                raise Interrupted("已暂停")
+            offset = part.stat().st_size if part.exists() else 0
+            if offset > size:
+                raise ValueError("临时文件尺寸异常 " + item["path"])
+            try:
+                if offset < size:
+                    request_headers = dict(headers)
+                    if offset:
+                        request_headers["Range"] = f"bytes={offset}-"
+                    with requests.get(url, headers=request_headers, stream=True, timeout=(20, 90)) as r:
+                        if r.status_code in (401, 403):
+                            if r.history and attempt < 3:
+                                raise requests.ConnectionError("temporary signed URL failure")
+                            raise PermissionError(f"{repo} 访问被拒绝，请检查 Hugging Face 登录和模型许可")
+                        if r.status_code not in (200, 206):
+                            raise requests.ConnectionError(f"HTTP {r.status_code}")
+                        if r.status_code == 206 and not r.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
+                            raise requests.ConnectionError("Content-Range mismatch")
+                        if r.status_code == 200:
+                            offset = 0
+                        update("download", offset)
+                        with part.open("ab" if offset else "wb") as out:
+                            for chunk in r.iter_content(2 << 20):
+                                if stop.is_set():
+                                    raise Interrupted("已暂停，保留下载进度")
+                                if out.tell() + len(chunk) > size:
+                                    raise ValueError("服务端文件尺寸不符 " + item["path"])
+                                out.write(chunk)
+                                update("download", out.tell())
+                if part.stat().st_size != size:
+                    raise requests.ConnectionError("short read")
+                if not digest(part, item, stop, lambda n: update("verify", n)):
+                    part.unlink()
+                    raise requests.ConnectionError("checksum mismatch")
+                os.replace(part, target)
+                update("done", size)
+                return
+            except requests.RequestException as err:
+                last_error = str(err) if type(err) is requests.ConnectionError and len(str(err)) < 60 else type(err).__name__
+                current=part.stat().st_size if part.exists() else 0
+                attempt = 1 if current > high_water else attempt + 1
+                high_water=max(current,high_water)
+                update("retry",current)
+                if stop.wait(min(2 ** (attempt-1), 25)):
+                    raise Interrupted("已暂停")
+        raise RuntimeError(f"下载失败 {item['path']} ({last_error})")
+
+
+def download(root, models, *, precision="quantized", token=None, cache=None, stop=None,
+             notify=lambda event: None, workers=5, verify=False):
+    root = Path(root).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    stop = stop or threading.Event()
+    if token is None:
+        try:
+            from huggingface_hub import get_token
+            token = get_token()
+        except ImportError:
+            token = os.environ.get("HF_TOKEN")
+    cache = cache or os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache/huggingface/hub"
+    items = {}
+    for m in models:
+        for f in files_for(m, precision):
+            items.setdefault(f["path"], f)
+    need = 0
+    for name, f in items.items():
+        p = root / name
+        if not p.is_file() or p.stat().st_size != f["size"]:
+            part = p.with_name(p.name + ".part")
+            need += max(0, f["size"] - (part.stat().st_size if part.exists() else 0))
+    if need > shutil.disk_usage(root).free:
+        raise OSError(f"可用磁盘空间不足，还需 {need / 2**30:.2f} GiB")
+    errors = []
+    with ThreadPoolExecutor(max_workers=max(1, min(12, workers))) as pool:
+        futures = {pool.submit(ensure_file, root, item, stop, notify, token, cache, verify): name
+                   for name, item in items.items()}
+        for future in as_completed(futures):
+            try:
+                future.result()
+            except Interrupted:
+                for f in futures:
+                    f.cancel()
+                raise
+            except Exception as err:
+                message=str(err) if isinstance(err,(ValueError,RuntimeError,PermissionError)) else type(err).__name__
+                errors.append(f"{futures[future]} — {message}")
+                notify({"stage": "error", "path": futures[future], "message": message})
+    if errors:
+        raise RuntimeError("\n".join(errors))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--models", nargs="+", choices=MODELS, default=list(MODELS))
+    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--verify", action="store_true")
+    args = parser.parse_args()
+    previous = {}
+    def display(event):
+        k = event["path"]
+        if event["stage"] not in ("verify", "download") or time.monotonic() - previous.get(k, 0) > 60:
+            print(json.dumps(event, ensure_ascii=False), flush=True)
+            previous[k] = time.monotonic()
+    download(args.root, args.models, notify=display, workers=args.workers, verify=args.verify)

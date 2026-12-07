@@ -1,0 +1,350 @@
+{
+  "last_node_id": 7,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "T8ViduS3LoadModel",
+      "pos": [
+        20,
+        0
+      ],
+      "size": [
+        355,
+        305
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "VIDUS3_MODEL",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ViduS3LoadModel"
+      },
+      "widgets_values": [
+        "avatar-mini",
+        "1 · Vidu-S3",
+        "auto",
+        "auto",
+        "auto",
+        "quantized",
+        "single",
+        0
+      ],
+      "color": "#432635",
+      "bgcolor": "#332632"
+    },
+    {
+      "id": 2,
+      "type": "LoadImage",
+      "pos": [
+        20,
+        365
+      ],
+      "size": [
+        350,
+        285
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            2
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "",
+        "image"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "LoadAudio",
+      "pos": [
+        20,
+        710
+      ],
+      "size": [
+        350,
+        175
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadAudio"
+      },
+      "widgets_values": [
+        ""
+      ]
+    },
+    {
+      "id": 4,
+      "type": "T8ViduS3Avatar",
+      "pos": [
+        460,
+        50
+      ],
+      "size": [
+        405,
+        385
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "VIDUS3_MODEL",
+          "link": 1
+        },
+        {
+          "name": "portrait",
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 3
+        },
+        {
+          "name": "references",
+          "type": "VIDUS3_REFERENCE_TRACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": [
+            4
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            5
+          ],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ViduS3Avatar"
+      },
+      "widgets_values": [
+        "The person smiles softly at the camera.",
+        3,
+        "384",
+        42,
+        "fixed"
+      ],
+      "color": "#243544",
+      "bgcolor": "#1d2b38"
+    },
+    {
+      "id": 5,
+      "type": "T8ViduS3Save",
+      "pos": [
+        945,
+        50
+      ],
+      "size": [
+        390,
+        465
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 4
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": [
+            6
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ViduS3Save"
+      },
+      "widgets_values": [
+        "ViduS3/avatar"
+      ],
+      "color": "#243544",
+      "bgcolor": "#1d2b38"
+    },
+    {
+      "id": 6,
+      "type": "T8ViduS3Release",
+      "pos": [
+        945,
+        600
+      ],
+      "size": [
+        390,
+        120
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "after",
+          "type": "VIDEO",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "status",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ViduS3Release"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 7,
+      "type": "Note",
+      "pos": [
+        20,
+        -215
+      ],
+      "size": [
+        790,
+        145
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "widgets_values": [
+        "权重放在 ComfyUI/models/Vidu-S3，也可以选择已注册的目录。可换同任务的 Pro。请先上传一张人像和不少于 3 秒的音频。权重齐全后全程离线。执行后在 output/ViduS3 查看约 3 秒的 MP4 和同名 JSON。"
+      ],
+      "title": "Vidu S3  ·  01 avatar inputs"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      4,
+      0,
+      "VIDUS3_MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      4,
+      1,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      2,
+      "AUDIO"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "VIDEO"
+    ],
+    [
+      5,
+      4,
+      1,
+      5,
+      1,
+      "STRING"
+    ],
+    [
+      6,
+      5,
+      0,
+      6,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.78,
+      "offset": [
+        50,
+        280
+      ]
+    }
+  },
+  "version": 0.4
+}

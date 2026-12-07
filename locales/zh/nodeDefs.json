@@ -1,0 +1,862 @@
+{
+  "T8ViduS3Example": {
+    "display_name": "Vidu S3 · 官方示例",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Release": {
+    "display_name": "Vidu S3 · 释放显存",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Avatar": {
+    "display_name": "Vidu S3 · 数字人",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3LoadModel": {
+    "display_name": "Vidu S3 · 加载模型",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Live": {
+    "display_name": "Vidu S3 · 实时会话",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Timeline": {
+    "display_name": "Vidu S3 · 动作时间轴",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Save": {
+    "display_name": "Vidu S3 · 保存视频与报告",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Reference": {
+    "display_name": "Vidu S3 · 参考图事件",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Inspect": {
+    "display_name": "Vidu S3 · 检查与修复模型",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  },
+  "T8ViduS3Editing": {
+    "display_name": "Vidu S3 · 视频编辑",
+    "inputs": {
+      "image3": {
+        "name": "参考图 3"
+      },
+      "duration": {
+        "name": "时长（秒）"
+      },
+      "directory": {
+        "name": "模型目录"
+      },
+      "filename_prefix": {
+        "name": "文件名前缀"
+      },
+      "audio": {
+        "name": "驱动音频"
+      },
+      "previous": {
+        "name": "上一段"
+      },
+      "devices": {
+        "name": "执行方式"
+      },
+      "keep_audio": {
+        "name": "保留原声"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "text_device": {
+        "name": "文本编码设备"
+      },
+      "precision": {
+        "name": "主干权重"
+      },
+      "gpu": {
+        "name": "显卡编号"
+      },
+      "image2": {
+        "name": "参考图 2"
+      },
+      "end": {
+        "name": "结束秒数"
+      },
+      "references": {
+        "name": "参考图时间轴"
+      },
+      "seed": {
+        "name": "随机种子"
+      },
+      "model": {
+        "name": "模型"
+      },
+      "after": {
+        "name": "完成后释放"
+      },
+      "action": {
+        "name": "操作"
+      },
+      "prompt": {
+        "name": "提示词"
+      },
+      "portrait": {
+        "name": "人物首帧"
+      },
+      "report": {
+        "name": "报告"
+      },
+      "start": {
+        "name": "开始秒数"
+      },
+      "placement": {
+        "name": "显存策略"
+      },
+      "resolution": {
+        "name": "分辨率"
+      },
+      "attention": {
+        "name": "注意力"
+      },
+      "image1": {
+        "name": "参考图 1"
+      }
+    }
+  }
+}

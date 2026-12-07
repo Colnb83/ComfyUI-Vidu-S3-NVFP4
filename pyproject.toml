@@ -1,0 +1,35 @@
+[project]
+name = "comfyui-vidu-s3-t8"
+version = "0.1.0"
+description = "Run Vidu S3 Avatar and video editing locally in ComfyUI. Supports Mini and Pro, timelines, live sessions and eight example workflows."
+license = { file = "LICENSE" }
+dependencies = [
+    "transformers>=4.57.1",
+    "huggingface-hub>=0.34",
+    "einops>=0.8",
+    "safetensors>=0.8; sys_platform == 'win32'",
+    "safetensors>=0.5; sys_platform != 'win32'",
+    "soundfile>=0.12",
+    "imageio[ffmpeg]>=2.31",
+    "av>=16.1",
+    "pyyaml>=6",
+    "requests>=2.31",
+    "filelock>=3.16",
+    "sentencepiece>=0.2",
+    "protobuf>=5",
+    "httpx>=0.27",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "websockets>=14",
+    "triton-windows>=3.4; sys_platform == 'win32'",
+    "triton>=3.4; sys_platform == 'linux'",
+]
+
+[project.urls]
+Repository = "https://github.com/T8mars/Comfyui-Vidu-S3-T8"
+Documentation = "https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/README_EN.md"
+"Bug Tracker" = "https://github.com/T8mars/Comfyui-Vidu-S3-T8/issues"
+
+[tool.comfy]
+PublisherId = "t8star"
+DisplayName = "Vidu S3 · T8star-Aix"
