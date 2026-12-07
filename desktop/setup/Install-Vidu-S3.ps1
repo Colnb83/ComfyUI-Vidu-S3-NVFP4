@@ -64,7 +64,7 @@ try {
         Invoke-Checked $Py @('-I','-m','pip','--isolated','--disable-pip-version-check','install','--no-deps',$Torch)
         Invoke-Checked $Py @('-I','-m','pip','--isolated','--disable-pip-version-check','install','--index-url','https://pypi.org/simple','--require-hashes','--no-deps','--only-binary=:all:','-r',(Join-Path $InstallRoot 'requirements.lock'))
         Invoke-Checked $Py @('-I','-m','pip','--isolated','--disable-pip-version-check','check')
-        Invoke-Checked $Py @('-I','-c','import torch, av, soundfile; from imageio_ffmpeg import get_ffmpeg_exe; assert torch.__version__ == "2.14.1+cu130"; print(get_ffmpeg_exe())')
+        Invoke-Checked $Py @('-I','-c','import torch, av, soundfile; from imageio_ffmpeg import get_ffmpeg_exe; assert torch.__version__ == ''2.14.1+cu130''; print(get_ffmpeg_exe())')
         Set-Content -LiteralPath (Join-Path $Stage '.vidu-runtime') -Value $Compatibility -Encoding ASCII
         Move-Item -LiteralPath $Stage -Destination $RuntimePath
     }
