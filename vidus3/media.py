@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-from contextlib import contextmanager
+import time
 
 import numpy as np
 from imageio_ffmpeg import get_ffmpeg_exe
@@ -15,10 +15,31 @@ def ffmpeg(*args):
     return [get_ffmpeg_exe(), "-nostdin", "-hide_banner", "-v", "error", "-n", *map(str, args)]
 
 
-def run_ffmpeg(*args):
-    r = subprocess.run(ffmpeg(*args), capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if r.returncode:
-        raise RuntimeError(r.stderr.decode("utf8", "replace")[-1200:] or "FFmpeg 媒体转换失败")
+def run_ffmpeg(*args, check=None):
+    flags=getattr(subprocess,"CREATE_NO_WINDOW",0)
+    if check is None:
+        result=subprocess.run(ffmpeg(*args),capture_output=True,creationflags=flags)
+        rc,errors=result.returncode,result.stderr
+    else:
+        check()
+        with subprocess.Popen(ffmpeg(*args),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=flags) as process:
+            try:
+                while True:
+                    check()
+                    try:
+                        _,errors=process.communicate(timeout=.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                check()
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate()
+                raise
+            rc=process.returncode
+    if rc:
+        raise RuntimeError(errors.decode("utf8","replace")[-1200:] or "FFmpeg 媒体转换失败")
 
 
 def marker(width):
@@ -46,12 +67,16 @@ class OutputStream:
 
     def __enter__(self):
         self.errors = tempfile.TemporaryFile()
-        self.process = subprocess.Popen(
-            ffmpeg("-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{self.width}x{self.height}",
-                   "-r", 24, "-i", "pipe:0", "-an", "-vf", marker(self.width),
-                   "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", 18, "-movflags", "+faststart", self.video),
-            stdin=subprocess.PIPE, stderr=self.errors, stdout=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            self.process = subprocess.Popen(
+                ffmpeg("-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{self.width}x{self.height}",
+                       "-r", 24, "-i", "pipe:0", "-an", "-vf", marker(self.width),
+                       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", 18, "-movflags", "+faststart", self.video),
+                stdin=subprocess.PIPE, stderr=self.errors, stdout=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except BaseException:
+            self.errors.close()
+            raise
         return self
 
     def __call__(self, frames):
@@ -82,10 +107,20 @@ class OutputStream:
                 self.process.stdin.close()
             except BrokenPipeError:
                 pass
+            deadline=time.monotonic()+60
             try:
-                rc = self.process.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
+                while True:
+                    if exc_type is None:
+                        self.check()
+                    try:
+                        rc=self.process.wait(timeout=.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic()>=deadline:
+                            raise
+            except BaseException:
+                if self.process.poll() is None:
+                    self.process.kill()
                 self.process.wait()
                 raise
             if rc and (exc_type is None or isinstance(exc, BrokenPipeError)):
@@ -115,5 +150,6 @@ class OutputStream:
         out = self.directory / "final.mp4"
         run_ffmpeg("-i", self.video, "-i", audio, "-map", "0:v:0", "-map",
                    "1:a:0" if self.job.task == "avatar" else "1:a:0?",
-                   "-c:v", "copy", "-c:a", "aac", "-t", self.expected/24, "-movflags", "+faststart", out)
+                   "-c:v", "copy", "-c:a", "aac", "-t", self.expected/24, "-movflags", "+faststart", out,
+                   check=self.check)
         return out

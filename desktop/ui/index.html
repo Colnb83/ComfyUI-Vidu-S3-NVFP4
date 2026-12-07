@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<title>Vidu S3 · By T8star</title>
+<link rel="stylesheet" href="/ui/style.css"><script src="/ui/app.js" defer></script>
+</head>
+<body>
+<header><div class="bar">
+<div class="brand"><svg viewBox="0 0 42 40" aria-hidden="true"><path d="M3 9a5.5 5.5 0 0 1 10-5l9 16L31 4a5.5 5.5 0 1 1 9 6L27 33a6 6 0 0 1-11 0Z" fill="currentColor"/><path d="m12 24 4 8c1 3 5 5 8 3l-7 3c-3 1-6-1-7-4L4 23Z" fill="var(--ink)" /><path d="m15 7 6-4 6 4-6 10Z" fill="#ffafd2"/></svg>Vidu <b>S3</b><small class="byline">By T8star</small></div>
+<nav>
+<button data-page="create" data-icon="clapperboard" class="on" data-t="创作空间|Create"></button>
+<button data-page="jobs" data-icon="history"><span data-t="任务与历史|History"></span><em id="jobCount" hidden></em></button>
+<button data-page="models" data-icon="boxes" data-t="模型管理|Models"></button>
+</nav><div class="tools"><button id="device" data-open="settings" title="GPU"><i class="lamp"></i><span>GPU</span></button><button id="language" class="square">EN</button><button class="square" aria-label="设置 / Settings" data-open="settings" data-icon="settings-2"></button></div>
+</div></header>
+<main>
+<section id="create" class="page">
+<div class="sectionHead"><div class="seg large" id="task"><button data-task="avatar" class="on" data-icon="user-round" data-t="数字人|Avatar"></button><button data-task="editing" data-icon="film" data-t="视频编辑|Video editing"></button></div>
+<div class="right"><div class="seg"><button data-mode="offline" class="on" data-t="离线生成|Offline"></button><button data-mode="live" data-icon="radio" data-t="实时互动|Live"></button></div><select id="variant" aria-label="模型版本 / Variant"><option value="mini">Vidu S3 Mini</option><option value="pro">Vidu S3 Pro</option></select></div></div>
+<div id="offline" class="grid">
+<div class="column">
+<article><div class="heading"><h2 data-icon="layers" data-t="输入素材|Source media"></h2><button id="sample" class="quiet" data-icon="sparkles" data-t="载入示例|Load example"></button></div>
+<div id="media"></div>
+<div class="editOnly field check"><label><input type="checkbox" id="keep_audio"><span data-t="保留源视频音轨|Keep original audio"></span></label></div>
+</article>
+<article><div class="heading"><h2 data-icon="text-align-start" id="promptTitle"></h2><div class="right"><button id="templates" class="quiet" data-icon="book-open-text" data-t="提示模板|Templates"></button><button id="undo" class="square" data-icon="undo-2" aria-label="撤销 / Undo"></button></div></div>
+<textarea id="prompt" rows="6" spellcheck="false"></textarea>
+<div class="line fine"><span id="promptHelp"></span><span id="promptCount">0</span></div>
+<details class="avatarOnly" id="timelinePanel"><summary data-t="动作与参考图时间轴|Motion and references"></summary>
+<div class="line"><button id="toTimeline" data-icon="list-video" data-t="编辑分段|Edit segments"></button><button id="addEvent" data-icon="image-plus" data-t="添加换图|Add change"></button></div>
+<div id="timeline"></div><div id="events"></div><p class="fine" data-t="按 0.5 秒吸附。空图组会清空此前的参考图。|Snaps to 0.5 s. An empty group clears previous images."></p></details>
+</article>
+</div>
+<div class="column">
+<article id="viewer"><div class="heading"><h2 data-icon="monitor-play" data-t="视频预览|Preview"></h2><div class="right"><span id="viewType" class="tag"></span><button id="fullscreen" class="square" data-icon="maximize" aria-label="全屏 / Full screen"></button></div></div>
+<div class="stage" id="stage"></div>
+<div id="viewActions" class="line"></div>
+<div class="parameters">
+<label><span data-t="生成时长|Duration"></span><div class="unit"><input type="number" id="duration" min="1" step=".5" value="3"><span>s</span></div></label>
+<label><span data-t="分辨率档位|Resolution"></span><select id="resolution"><option>384</option><option>512</option><option>768</option><option>360p</option><option>480p</option><option>540p</option><option>720p</option><option>1080p</option></select></label>
+<label><span data-t="随机种子|Seed"></span><div class="unit"><input type="number" min="0" id="seed" value="42"><button id="dice" class="square" data-icon="dices" aria-label="随机 / Random"></button></div></label>
+</div>
+<div id="info" class="fine"></div>
+</article>
+<article class="slim"><details><summary data-t="高级设置|Advanced settings"></summary>
+<div class="parameters options">
+<label><span data-t="显存策略|Memory"></span><select id="placement"><option value="auto" data-t="自动|Auto"></option><option value="stream" data-t="逐层卸载|Offload"></option><option value="resident" data-t="常驻显存|Resident"></option></select></label>
+<label><span data-t="注意力|Attention"></span><select id="attention"><option value="auto" data-t="自动|Auto"></option><option value="sdpa">PyTorch SDPA</option><option value="official">Flash / Sage</option></select></label>
+<label><span data-t="文本编码|Text encoder"></span><select id="text_device"><option value="auto" data-t="自动|Auto"></option><option value="cpu">CPU</option><option value="cuda">CUDA</option></select></label>
+<label><span data-t="主干权重|Backbone"></span><select id="precision"><option value="quantized">W4A8 / INT8</option><option value="bf16">BF16</option></select></label>
+<label><span data-t="计算设备|Device"></span><select id="gpu"><option value="0">GPU 0</option></select></label>
+<label><span data-t="任务名|Job name"></span><input id="name" maxlength="120" type="text"></label>
+</div><div class="line checks"><label><input type="checkbox" id="multi">4 GPU · NCCL</label><label><input type="checkbox" id="debug"><span data-t="调试信息|Debug data"></span></label></div></details></article>
+</div></div>
+<div id="live" hidden></div>
+</section>
+<section id="jobs" class="page" hidden><div class="sectionHead"><h1 data-t="任务与历史|History"></h1><div class="right"><select id="filter"><option value="" data-t="全部任务|All jobs"></option><option value="active" data-t="进行中|In queue"></option><option value="done" data-t="已完成|Completed"></option><option value="favorite" data-t="收藏|Favorites"></option><option value="failed" data-t="异常|Failed"></option></select><button id="pauseQueue"></button><button data-path="outputs" data-icon="folder-open" data-t="输出目录|Outputs"></button></div></div>
+<div class="grid"><div id="queue" class="column"></div><article id="detail"></article></div></section>
+<section id="models" class="page" hidden><div class="sectionHead"><h1 data-t="模型管理|Models"></h1><div class="right"><select id="downloadPrecision"><option value="quantized">W4A8 / INT8</option><option value="bf16">BF16</option></select><button data-open="settings" data-icon="folder-open" data-t="选择目录|Directories"></button><button id="scan" data-icon="refresh-cw" data-t="重新扫描|Scan"></button></div></div>
+<article id="transfer" hidden><div class="line"><h2 id="transferStatus"></h2><span id="transferCounts"></span><button id="pauseDownload" data-t="暂停|Pause"></button></div><progress id="transferProgress"></progress><p id="transferDetail"></p></article><div id="cards"></div>
+<article><div class="line"><h2 data-t="共享模型目录|Shared models"></h2><button id="all" data-icon="download" data-t="下载四个版本|Download all"></button></div><p id="modelDir"></p><p id="capacity"></p>
+<p class="fine" data-t="从 Hugging Face 读取固定版本，支持断点续传和完整性校验。Google 文本模型可能需要已授权的本机 HF 登录。下载前请阅读各模型的许可。|Pinned Hugging Face downloads support resume and integrity checks. Google weights may need an authorized HF login. Review each license before downloading."></p><button class="quiet" data-license data-t="查看许可|Licenses"></button></article></section>
+<section id="settings" class="page" hidden><div class="sectionHead"><h1 data-t="运行设置|Settings"></h1><div class="right"><button id="release" data-icon="memory-stick" data-t="释放显存|Release memory"></button><button id="refresh" data-icon="activity" data-t="重新检测|Diagnose"></button></div></div>
+<div class="grid"><div class="column"><article><h2 data-t="外观|Appearance"></h2><div class="seg" id="themes"><button data-theme="pink" data-t="樱花粉|Pink"></button><button data-theme="blue" data-t="深海蓝|Midnight"></button><button data-theme="warm" data-t="奶油暖色|Cream"></button></div></article><article id="diagnostics"></article>
+<article class="fine">This product is based on Vidu S3.<br><span data-t="生成视频保留 AI 标识。请确认拥有输入内容的使用权，并遵守适用地区与商业许可限制。|Generated videos are labeled. Verify your media rights and the territorial and commercial license terms."></span><br><button class="quiet" data-license data-t="许可和第三方声明|Licenses and notices"></button></article></div><article><h2 data-t="文件与目录|Directories"></h2><div id="paths"></div><p class="fine" data-t="更改目录不会移动原文件。更换用户数据目录会切换任务历史。|Changing folders leaves files in place. The data directory determines which history is shown."></p><button class="primary" id="savePaths" data-t="保存设置|Save settings"></button></article></div>
+<div class="settingsExtras grid">
+<article id="updatesPanel"><div class="heading"><h2 data-t="应用更新|App updates"></h2><span id="appVersion" class="tag"></span></div>
+<label class="check updateToggle"><input type="checkbox" id="updateAutomatic"><span data-t="自动检查和下载|Check and download automatically"></span></label>
+<p id="updateStatus" class="fine" role="status"></p><progress id="updateProgress" hidden></progress>
+<div class="updateActions"><button id="updateCheck" data-t="检查更新|Check for updates"></button><button id="updateDownload" hidden data-t="下载更新|Download update"></button><button id="updateInstall" hidden class="primary" data-t="重启并更新|Restart to update"></button><button id="updateReleases" class="quiet" data-t="发布页面|Release page"></button></div>
+</article>
+<article><div class="heading"><h2>By T8star</h2></div><div class="socialLinks">
+<button data-social="bilibili" data-t="B站|Bilibili"></button><button data-social="youtube">YouTube</button><button data-social="hf">Hugging Face</button><button data-social="gallery" data-t="免费画廊|Free gallery"></button><button data-social="runninghub" data-t="在线 AI 应用|Online AI apps"></button><button data-social="bundle" data-t="ComfyUI 整合包|ComfyUI bundle"></button><button data-social="api">API</button>
+</div></article>
+</div>
+</section>
+</main>
+<footer><div class="bar"><div id="status"><div class="line"><strong id="statusTitle"></strong><span id="statusText" class="fine"></span></div><progress id="progress" max="100" hidden></progress></div><div class="right"><button id="stop" data-icon="square" hidden data-t="停止|Stop"></button><button id="check" data-icon="list-checks" data-t="预检|Check"></button><button id="generate" class="primary" data-icon="sparkles" data-t="生成视频|Generate"></button></div></div></footer>
+<div id="toast" role="status" hidden></div>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="heading"><h2 id="modalTitle"></h2><button class="square" id="dismiss" data-icon="x" aria-label="关闭 / Close"></button></div><div id="modalBody"></div></dialog>
+</body></html>

@@ -6,6 +6,8 @@ Animate a portrait with speech or edit a video with text and reference images. *
 
 ## Install
 
+For the standalone Windows app, download `Vidu-S3-Portable-Setup.zip` from [GitHub Releases](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/latest). Extract the ZIP and run the setup script. It downloads pinned runtimes from their publishers. The app can download compatible updates and apply them when you restart. [Desktop guide](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md)
+
 In ComfyUI Manager, search for **Vidu S3**, install [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8) by **t8star**, then restart. For manual installation, run these commands from the ComfyUI directory with its Python interpreter. Keep the host's CUDA build of PyTorch.
 
 ```bash

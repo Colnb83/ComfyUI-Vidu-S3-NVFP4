@@ -8,6 +8,7 @@
 @media(max-width:800px){.grid{grid-template-columns:1fr}.bar{padding:10px}.grid article:last-child{grid-row:1}#screen{height:36vh}}
 </style></head><body>
 <div class="bar"><div class="title">Vidu S3 <span id="model">Live</span><small id="connection"></small></div><div class="actions"><button id="cloud" data-t="联网导演与 Studio|Cloud director & Studio"></button><button id="back" hidden data-t="返回本机直控|Back to local"></button></div></div>
+<p id="notice" role="alert" hidden></p>
 <div class="grid" id="local">
 <article>
 <h2 data-t="实时输入|Live input"></h2>
@@ -22,23 +23,36 @@
 <article>
 <div class="title"><h2 data-t="实时预览|Live preview"></h2><small id="devices"></small></div>
 <div id="screen"><video id="source" hidden playsinline muted></video><span id="empty" data-t="等待输入 · 设备尚未开启|Waiting for input · Devices off"></span><canvas id="result" hidden></canvas></div>
-<p id="status" role="status"></p><div class="actions"><button id="record" disabled data-t="开始录像|Record"></button><button id="full" data-t="全屏|Full screen"></button><a id="save" hidden download="ViduS3-Live.webm" data-t="保存录像|Save recording"></a><small id="stats"></small></div>
+<p id="status" role="status"></p><div class="actions"><button id="retry" hidden data-t="重试连接|Retry connection"></button><button id="record" disabled data-t="开始录像|Record"></button><button id="full" data-t="全屏|Full screen"></button><a id="save" hidden download="ViduS3-Live.webm" data-t="保存录像|Save recording"></a><small id="stats"></small></div>
 <p data-t="本机直控不会发送素材到外部服务。单卡逐层卸载可能慢于播放速度，输入会等待上一批生成结束。|Local control keeps media on this computer. Single-GPU offload may run slower than playback. Input waits for each generated batch."></p>
 </article></div>
-<dialog id="consent"><h2 data-t="启用联网导演|Enable online director"></h2>
+<dialog id="consent" aria-labelledby="consentTitle"><h2 id="consentTitle" data-t="启用联网导演|Enable online director"></h2>
 <p data-t="Studio 可将提示词、对话、语音、参考图、摄像头快照及分析帧发送至已配置的阿里云百炼 / DashScope 服务，用于对话、提示生成和翻译。可能产生费用。视频模型仍在本机执行。|Studio can send prompts, conversations, audio, references, camera snapshots and analysis frames to the configured DashScope service for conversation, captions and translation. Charges may apply. Video generation stays local."></p>
 <p data-t="如已通过本机配置启用第三方审核或推流，还会按配置向服务提供方发送音视频。请检查密钥、服务区域、素材权限和配额。|If streaming or moderation is explicitly configured, media is also sent to those providers. Check your key, region, rights and quota."></p>
 <div class="actions"><button id="cancel" data-t="取消|Cancel"></button><button id="agree" class="primary" data-t="确认并打开 Studio|Confirm and open"></button></div></dialog>
-<iframe id="studio" hidden allow="camera; microphone; autoplay; fullscreen"></iframe>
+<iframe id="studio" title="Vidu S3 Studio" hidden allow="camera; microphone; autoplay; fullscreen"></iframe>
 <script>
 'use strict'
 const $=id=>document.getElementById(id),en=new URLSearchParams(location.search).get('lang')==='en',t=(a,b)=>en?b:a
 document.documentElement.lang=en?'en':'zh-CN'
 document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(...el.dataset.t.split('|')))
 let config,avatar,ws,stream,ctx,samples=[],cursor=0,sourceBuffer,processor,ready=false,paused=false,waiting=false,first=true
-let size,refs=[],portrait='',pending=null,revision=false,batch=[],count=0,received=0,started=0,recorder,recordAudio,playTimer,videoURL,epoch=0
+let size,refs=[],portrait='',pending=null,revision=false,batch=[],batchLimit,count=0,received=0,started=0,recorder,recordAudio,playTimer,videoURL,epoch=0
+let phase='initializing',portraitRead,refsRead,cloudPending=false,stopping,ownsSession=false,localGeneration=null,awaitingLocalRelease=null
 const status=s=>$('status').textContent=s
-const setBusy=v=>{for(const k of ['start','input','clip','portrait','cloud'])$(k).disabled=v;for(const k of ['pause','stop','update'])$(k).disabled=!v}
+function notice(text=''){
+ $('notice').textContent=text
+ $('notice').hidden=!text
+}
+function setPhase(value){
+ phase=value
+ const idle=phase==='idle',active=phase==='active'
+ for(const k of ['start','input','clip','portrait'])$(k).disabled=!idle
+ $('cloud').disabled=!idle||cloudPending
+ $('pause').disabled=$('update').disabled=!active
+ $('stop').disabled=phase!=='starting'&&!active
+ $('refs').disabled=(!idle&&!active)||Boolean(refsRead)
+}
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 function showDevices(){
  const active=stream?.getTracks().some(track=>track.enabled&&track.readyState==='live')
@@ -46,62 +60,160 @@ function showDevices(){
 }
 async function request(path,post=false){
  const r=await fetch(path,post?{method:'POST',headers:{'X-Vidu-Action':'confirm'}}:{})
- const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);return d
+ const d=await r.json().catch(()=>null)
+ if(r.status===410)throw Error(t('会话已过期。请关闭面板并重新执行实时节点。','Session expired. Close this panel and run the Live node again.'))
+ if(!r.ok||!d)throw Error(d?.detail||t('请求失败','Request failed')+' (HTTP '+r.status+')')
+ return d
 }
 async function init(){
+ $('retry').hidden=true
+ const previousTask=config?.task
  config=await request('status');avatar=config.task==='avatar'
  $('model').textContent=config.model+' · '+config.resolution
  $('portraitLabel').hidden=!avatar;$('clip').accept=avatar?'audio/*':'video/*'
  $('device').textContent=avatar?t('麦克风','Microphone'):t('摄像头','Camera')
  $('file').textContent=avatar?t('选择音频文件','Audio file'):t('选择视频文件','Video file')
+ $('clip').setAttribute('aria-label',$('file').textContent)
  $('refTitle').textContent=t('参考图 · 最多 ','References · max ')+(avatar?3:2)
- $('prompt').value=avatar?'The speaker smiles and looks at the camera.':'Change the background to a summer garden. Keep the original motion.'
+ if(previousTask!==config.task){
+  $('prompt').value=avatar?'The speaker smiles and looks at the camera.':'Change the background to a summer garden. Keep the original motion.'
+  if(previousTask){
+   refs=[];showRefs()
+   $('clip').value=''
+  }
+ }
  $('connection').textContent=t('本机直控','Local control')
- status(config.ready?t('权重已就绪。可选本地文件，使用采集设备时会请求权限。','Weights ready. Choose a file or allow device access when prompted.'):t('当前模型未下载完整，请先在模型管理中补齐。','Model files missing. Complete the download first.'))
- showDevices()
+ $('back').hidden=!config.network
+ $('back').textContent=config.network?t('关闭联网会话','Close online session'):t('返回本机直控','Back to local')
+ status(config.network?t('仍有联网会话，请先关闭，再启动本机直控。','An online session is still enabled. Close it before starting local control.'):
+  config.ready?t('权重已就绪。可选本地文件，使用采集设备时会请求权限。','Weights ready. Choose a file or allow device access when prompted.'):t('当前模型未下载完整，请先在模型管理中补齐。','Model files missing. Complete the download first.'))
+ setPhase('idle');showDevices()
 }
-function fail(e){status(e.message||String(e));end(false)}
-function readFile(f){return new Promise((resolve,reject)=>{
- if(!f||!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>8*1024**2)return reject(Error(t('请选择不超过 8 MiB 的图片','Select an image up to 8 MiB')))
- const r=new FileReader();r.onerror=()=>reject(r.error);r.onload=()=>resolve(r.result);r.readAsDataURL(f)
-})}
+function loadStatus(){
+ setPhase('initializing')
+ status(t('正在连接本机会话…','Connecting to the local session…'))
+ return init().catch(e=>{
+  status(e.message)
+  $('retry').hidden=false
+ })
+}
+function fail(e,turn=epoch){
+ if(turn!==epoch)return
+ status(e?.message||String(e));if(ownsSession)stopRemote();end(false)
+}
+async function readFile(f){
+ if(!f||!['image/png','image/jpeg','image/webp'].includes(f.type)||!f.size||f.size>8*1024**2)throw Error(t('请选择不超过 8 MiB 的图片','Select an image up to 8 MiB'))
+ let image
+ try{image=await createImageBitmap(f)}
+ catch{throw Error(t('无法读取所选图片，请换用有效的 PNG、JPG 或 WebP','Cannot read the selected image. Use a valid PNG, JPG or WebP.'))}
+ const pixels=image.width*image.height
+ image.close()
+ if(pixels>32*1024**2)throw Error(t('所选图片像素数超过限制','The selected image has too many pixels'))
+ return new Promise((resolve,reject)=>{
+  const r=new FileReader();r.onerror=()=>reject(r.error);r.onload=()=>resolve(r.result);r.readAsDataURL(f)
+ })
+}
 function showRefs(){
- $('selection').replaceChildren()
- refs.forEach((url,i)=>{const b=document.createElement('button'),img=new Image();img.src=url;b.append(img,document.createTextNode(' ×'));b.title='Image'+(i+1);b.onclick=()=>{refs.splice(i,1);showRefs()};$('selection').append(b)})
+ const selection=$('selection')
+ selection.replaceChildren()
+ refs.forEach((url,i)=>{
+  const button=document.createElement('button'),img=new Image(),name='Image'+(i+1)
+  img.src=url;img.alt=''
+  button.append(img,document.createTextNode(' ×'))
+  button.title=name
+  button.setAttribute('aria-label',t('移除 '+name,'Remove '+name))
+  button.onclick=()=>{
+   const hadFocus=document.activeElement===button
+   refs.splice(i,1);showRefs()
+   if(hadFocus)(selection.children[Math.min(i,refs.length-1)]||($('refs').disabled?$('prompt'):$('refs'))).focus()
+  }
+  selection.append(button)
+ })
 }
 $('refs').onchange=async e=>{
- try{const files=[...e.target.files];if(files.length+refs.length>(avatar?3:2))throw Error(t('参考图数量超限','Too many references'))
- refs.push(...await Promise.all(files.map(readFile)));showRefs()}catch(err){status(err.message)}finally{e.target.value=''}
+ const files=[...e.target.files]
+ if(!files.length||refsRead)return
+ try{
+  if(files.length+refs.length>(avatar?3:2))throw Error(t('参考图数量超限','Too many references'))
+  notice()
+  refsRead=Promise.all(files.map(readFile));setPhase(phase)
+  refs.push(...await refsRead);showRefs()
+ }catch(err){notice(err.message)}finally{refsRead=null;e.target.value='';setPhase(phase)}
 }
-$('portrait').onchange=async e=>{try{portrait=await readFile(e.target.files[0]);$('portraitView').src=portrait;$('portraitView').hidden=false}catch(err){status(err.message)}}
+$('portrait').onchange=async e=>{
+ const file=e.target.files[0]
+ if(!file)return
+ const reading=portraitRead=readFile(file)
+ notice()
+ try{
+  const url=await reading
+  if(reading!==portraitRead)return
+  portrait=url;$('portraitView').src=url;$('portraitView').hidden=false
+ }catch(err){
+  if(reading!==portraitRead)return
+  portrait='';e.target.value='';$('portraitView').removeAttribute('src');$('portraitView').hidden=true
+  notice(err.message)
+ }finally{
+  if(reading===portraitRead)portraitRead=null
+ }
+}
 $('input').onchange=()=>{$('clip').hidden=$('input').value!=='file'}
-function sendSettings(type){
- waiting=true
- ws.send(JSON.stringify({type,portrait:type==='start'?portrait:undefined,prompt:$('prompt').value,images:refs,width:$('source').videoWidth,height:$('source').videoHeight}))
+function settings(type){
+ const prompt=$('prompt').value
+ if(!prompt.trim())throw Error(t('请先填写提示词','Enter a prompt first'))
+ for(const [,number] of prompt.matchAll(/<Image(\d+)>/gi)){
+  if(+number<1||+number>refs.length)throw Error(t('请为 <Image'+number+'> 添加对应参考图','Add a reference image for <Image'+number+'>'))
+ }
+ const message=JSON.stringify({type,portrait:type==='start'?portrait:undefined,prompt,images:refs,width:$('source').videoWidth,height:$('source').videoHeight})
+ if(message.length>32*1024**2-64000)throw Error(t('图片总大小过大，请压缩后重试','The combined images are too large. Reduce their size and try again.'))
+ return message
 }
-async function start(){
- if(ws)return
- $('start').disabled=true
+function sendSettings(message){
+ waiting=true
+ ws.send(message)
+}
+function capture(device,turn){
+ if(turn!==epoch){device.getTracks().forEach(track=>track.stop());return false}
+ stream=device
+ for(const track of device.getTracks())track.addEventListener('ended',()=>{
+  fail(Error(t('采集设备已断开，请重新选择输入后启动','Capture device disconnected. Select an input and start again.')),turn)
+ },{once:true})
+ return true
+}
+async function start(turn){
+ notice()
  status(t('正在检查输入和模型…','Checking inputs and model…'))
- config=await request('status')
+ await Promise.allSettled([portraitRead,refsRead,stopping])
+ if(turn!==epoch)return
+ while(turn===epoch){
+  const nextConfig=await request('status')
+  if(turn!==epoch)return
+  config=nextConfig
+  if(!config.busy){awaitingLocalRelease=null;break}
+  if(awaitingLocalRelease===null||config.generation!==awaitingLocalRelease||config.network)break
+  status(t('正在等上次会话释放模型资源…','Waiting for the previous session to release its model resources…'))
+  await wait(650)
+ }
+ if(turn!==epoch)return
+ if(config.busy||config.network)throw Error(t('请先结束当前会话，再启动新的会话','End the current session before starting another one'))
  if(!config.ready)throw Error(t('该模型文件尚未就绪','Model files are not ready'))
  if(avatar&&!portrait)throw Error(t('请先上传人物首帧','Select a portrait first'))
  if(!$('prompt').value.trim())throw Error(t('请先填写提示词','Enter a prompt first'))
  const file=$('input').value==='file'
  const clip=$('clip').files[0]
  if(file&&!clip)throw Error(t('请先选择文件','Choose a file'))
- const turn=++epoch
+ if(!file&&!navigator.mediaDevices?.getUserMedia)throw Error(t('当前地址无法使用采集设备。请使用 localhost 或 HTTPS，或改用本地文件。','Capture requires localhost or HTTPS. You can also choose a local file.'))
+ settings('start')
  $('stats').textContent=''
- setBusy(true);paused=false;first=true;cursor=0;received=0;ready=false;waiting=false;revision=false;batch=[];samples=[]
+ paused=false;first=true;cursor=0;received=0;ready=false;waiting=false;revision=false;batch=[];batchLimit=null;samples=[];pending=null;count=0
  $('result').hidden=true;$('empty').hidden=false;$('empty').textContent=t('准备会话…','Preparing…');$('pause').textContent=t('暂停输入','Pause')
  if(avatar){
    ctx=new AudioContext({sampleRate:24000});await ctx.resume()
    if(turn!==epoch)return
-   if(file){const data=await ctx.decodeAudioData(await clip.arrayBuffer());if(turn!==epoch)return;sourceBuffer=data.getChannelData(0)}
+   if(file){const encoded=await clip.arrayBuffer();if(turn!==epoch)return;const data=await ctx.decodeAudioData(encoded);if(turn!==epoch)return;sourceBuffer=data.getChannelData(0)}
    else{
      const device=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false})
-     if(turn!==epoch){device.getTracks().forEach(t=>t.stop());return}
-     stream=device
+     if(!capture(device,turn))return
      processor=ctx.createScriptProcessor(2048,1,1)
      const mic=ctx.createMediaStreamSource(stream);mic.connect(processor);processor.connect(ctx.destination)
      processor.onaudioprocess=e=>{
@@ -113,54 +225,73 @@ async function start(){
    if(file){videoURL=URL.createObjectURL(clip);video.src=videoURL}
    else{
      const device=await navigator.mediaDevices.getUserMedia({video:true,audio:false})
-     if(turn!==epoch){device.getTracks().forEach(t=>t.stop());return}
-     stream=device
+     if(!capture(device,turn))return
      video.srcObject=stream
    }
    video.hidden=false;await video.play();if(file)video.pause()
  }
  if(turn!==epoch)return
  showDevices()
+ const startMessage=settings('start')
  const endpoint=new URL('local',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:'
  ws=new WebSocket(endpoint);ws.binaryType='arraybuffer';started=performance.now()
+ const handshake=setTimeout(()=>{
+  if(turn===epoch&&ws&&ws.readyState!==1)fail(Error(t('连接超时，请重试','Connection timed out. Try again.')),turn)
+ },10000)
+ ws.onopen=()=>clearTimeout(handshake)
  ws.onmessage=async e=>{
    if(turn!==epoch)return
    try{
      if(typeof e.data==='string'){
        const detail=JSON.parse(e.data)
-       if(detail.type==='connected')sendSettings('start')
+       if(detail.type==='connected'){ownsSession=true;localGeneration=detail.generation??null;sendSettings(startMessage)}
        if(detail.type==='error')throw Error(detail.detail)
+       if(detail.type==='rejected'){
+         waiting=false;notice(detail.detail);void next(turn)
+       }
        if(detail.type==='loading')status(t('正在加载模型和编码输入…','Loading and encoding inputs…'))
        if(detail.type==='ready'){
-         if(detail.width){size=detail;$('result').width=size.width;$('result').height=size.height}
-         first=detail.first;ready=true;waiting=false;status(t('输入已生效','Input applied'));next(turn)
+         if(detail.width){
+           size=detail
+           const canvas=$('result')
+           if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height}
+         }
+         first=detail.first;ready=true;waiting=false;setPhase('active');status(t('输入已生效','Input applied'));void next(turn)
        }
        if(detail.type==='result'){count=detail.count;batch=[]}
        return
      }
      batch.push(e.data)
      if(batch.length===count){
-       const bits=await Promise.all(batch.map(b=>createImageBitmap(new Blob([b],{type:'image/jpeg'}))))
-       if(epoch!==turn){bits.forEach(b=>b.close());return}
-       $('result').hidden=false;$('empty').hidden=true;$('record').disabled=false
-       const start=performance.now()
-       if(!received)started=start
-       if(avatar&&pending)play(pending,first)
-       for(let i=0;i<bits.length;i++){
-         if(epoch===turn){
-           $('result').getContext('2d').drawImage(bits[i],0,0);received++
+       const display=batchLimit==null?batch:batch.slice(0,batchLimit)
+       const decoded=await Promise.allSettled(display.map(b=>createImageBitmap(new Blob([b],{type:'image/jpeg'}))))
+       try{
+         if(epoch!==turn)return
+         const failed=decoded.find(frame=>frame.status==='rejected')
+         if(failed)throw failed.reason
+         $('result').hidden=false;$('empty').hidden=true
+         $('record').disabled=recorder?.state==='inactive'
+         const start=performance.now()
+         if(!received)started=start
+         if(avatar&&pending)play(pending,first)
+         for(let i=0;i<decoded.length&&epoch===turn;i++){
+           $('result').getContext('2d').drawImage(decoded[i].value,0,0);received++
            $('stats').textContent=received+t(' 帧',' frames')+(received>1?' · '+((received-1)*1000/Math.max(1,performance.now()-started)).toFixed(2)+' FPS':'')
            await wait(Math.max(0,start+(i+1)*1000/24-performance.now()))
          }
-         bits[i].close()
+       }finally{
+         for(const frame of decoded)if(frame.status==='fulfilled')frame.value.close()
        }
        if(epoch!==turn)return
        waiting=false;first=false;next(turn)
      }
-   }catch(err){fail(err)}
+   }catch(err){fail(err,turn)}
  }
- ws.onerror=()=>{if(turn===epoch)fail(Error(t('本机会话连接失败','Session connection failed')))}
- ws.onclose=()=>{if(turn===epoch)end(true)}
+ ws.onerror=()=>fail(Error(t('本机会话连接失败','Session connection failed')),turn)
+ ws.onclose=()=>{
+   clearTimeout(handshake)
+   if(turn===epoch)fail(Error(t('实时连接已结束，请重新启动','Live connection ended. Start a new session.')),turn)
+ }
 }
 function play(pcm,head){
  const buf=ctx.createBuffer(1,pcm.length,24000);buf.getChannelData(0).set(Float32Array.from(pcm,x=>x/32768))
@@ -172,7 +303,7 @@ const inputCanvas=document.createElement('canvas')
 async function next(turn){
  try{
   if(waiting||!ready||paused||!ws||turn!==epoch)return
-  if(revision){revision=false;sendSettings('update');return}
+  if(revision){const message=revision;revision=false;sendSettings(message);return}
   const file=$('input').value==='file'
   if(avatar){
     if(file&&cursor>=sourceBuffer.length)return end(true)
@@ -180,80 +311,177 @@ async function next(turn){
     const pcm=new Int16Array(12000)
     const a=file?sourceBuffer.subarray(cursor,cursor+12000):samples.splice(0,12000)
     for(let i=0;i<a.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,Math.round(a[i]*32767)))
-    cursor+=12000;pending=pcm;waiting=true;ws.send(pcm.buffer)
+    batchLimit=file?Math.ceil(a.length/1000)+(first?1:0):null
+    cursor+=a.length;pending=pcm.subarray(0,a.length);waiting=true;ws.send(pcm.buffer)
   }else{
     const v=$('source'),n=first?1:4,w=size.width/2,h=size.height/2
-    if(file&&cursor/24>=v.duration)return end(true)
+    const total=file&&Number.isFinite(v.duration)?Math.max(1,Math.round(v.duration*24)):Infinity
+    if(cursor>=total)return end(true)
+    batchLimit=Math.min(n,total-cursor)
     waiting=true;inputCanvas.width=w;inputCanvas.height=h
     const paint=inputCanvas.getContext('2d',{willReadFrequently:true}),bytes=new Uint8Array(n*w*h*3)
     for(let i=0;i<n;i++){
       if(file){
-        const at=Math.min(cursor/24,Math.max(0,v.duration-.04))
-        if(Math.abs(v.currentTime-at)>.001){await new Promise(resolve=>{v.onseeked=resolve;v.currentTime=at;setTimeout(resolve,1200)})}
+        const at=Math.min((cursor+i)/24,Math.max(0,Math.min(total/24,v.duration)-1/24))
+        if(Math.abs(v.currentTime-at)>.001)await seek(v,at)
       }else if(i)await wait(1000/24)
       if(epoch!==turn)return
+      if(paused){waiting=false;return}
       paint.drawImage(v,0,0,w,h)
       const src=paint.getImageData(0,0,w,h).data
       for(let j=0,k=i*w*h*3;j<src.length;j+=4){bytes[k++]=src[j];bytes[k++]=src[j+1];bytes[k++]=src[j+2]}
-      cursor++
     }
+    cursor+=batchLimit
     ws.send(bytes)
   }
   status(t('正在生成下一批画面…','Generating the next batch…'))
- }catch(e){fail(e)}
+ }catch(e){fail(e,turn)}
+}
+function seek(video,time){
+ return new Promise((resolve,reject)=>{
+  const done=()=>{clearTimeout(timer);video.removeEventListener('seeked',done);resolve()}
+  const timer=setTimeout(()=>{
+   video.removeEventListener('seeked',done)
+   reject(Error(t('无法跳转到下一帧，请换用其他视频','Could not seek to the next frame. Try another video.')))
+  },4000)
+  video.addEventListener('seeked',done,{once:true})
+  video.currentTime=time
+ })
 }
 function finishRecording(){
- if(recorder?.state==='recording')recorder.stop()
- $('record').textContent=t('开始录像','Record');showDevices()
+ if(recorder?.state==='recording'){
+  $('record').disabled=true
+  $('record').textContent=t('正在保存录像…','Finishing recording…')
+  recorder.stop()
+ }
+ recordAudio=null;showDevices()
+}
+function stopRemote(){
+ if(!stopping){
+  const endpoint=localGeneration===null?'stop':'stop?generation='+encodeURIComponent(localGeneration)
+  stopping=fetch(endpoint,{method:'POST',keepalive:true,headers:{'X-Vidu-Action':'confirm'}})
+   .catch(()=>{}).finally(()=>{stopping=null})
+ }
+ return stopping
 }
 function end(reset=true){
- epoch++;ready=false;waiting=false;paused=false
+ if(ownsSession)awaitingLocalRelease=localGeneration
+ epoch++;ready=false;waiting=false;paused=false;ownsSession=false;localGeneration=null
  clearTimeout(playTimer);finishRecording();$('record').disabled=true
  if(ws){if(ws.readyState===1)ws.send(JSON.stringify({type:'stop'}));ws.close();ws=null}
  if(stream)stream.getTracks().forEach(v=>v.stop());stream=null
  if(processor)processor.disconnect();processor=null
  if(ctx)ctx.close().catch(()=>{});ctx=null;recordAudio=null;sourceBuffer=null
- $('source').pause();$('source').srcObject=null;$('source').removeAttribute('src');$('source').hidden=true
+ $('source').pause();$('source').srcObject=null;$('source').removeAttribute('src');$('source').load();$('source').hidden=true
  if(videoURL)URL.revokeObjectURL(videoURL);videoURL=null
- setBusy(false);showDevices();if(reset)status(t('会话已结束，采集设备已释放。','Session ended. Devices released.'))
+ if($('result').hidden)$('empty').textContent=t('等待输入 · 设备尚未开启','Waiting for input · Devices off')
+ setPhase('idle');showDevices();if(reset)status(t('会话已结束，采集设备已释放。','Session ended. Devices released.'))
 }
 $('record').onclick=()=>{
  if(recorder?.state==='recording')return finishRecording()
- const output=$('result').captureStream(24)
- if(avatar){recordAudio=ctx.createMediaStreamDestination();output.addTrack(recordAudio.stream.getAudioTracks()[0])}
- const chunks=[]
- recorder=new MediaRecorder(output,{mimeType:'video/webm'})
- recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
- recorder.onstop=()=>{
-   if($('save').href)URL.revokeObjectURL($('save').href)
-   $('save').href=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));$('save').hidden=false
-   output.getTracks().forEach(v=>v.stop())
+ if(recorder)return
+ notice()
+ let output
+ try{
+  if(!window.MediaRecorder||!MediaRecorder.isTypeSupported('video/webm')||!$('result').captureStream){
+   throw Error(t('当前浏览器不支持 WebM 录像','This browser does not support WebM recording'))
+  }
+  output=$('result').captureStream(24)
+  if(avatar){recordAudio=ctx.createMediaStreamDestination();output.addTrack(recordAudio.stream.getAudioTracks()[0])}
+  const chunks=[]
+  const active=new MediaRecorder(output,{mimeType:'video/webm'})
+  active.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  active.onerror=()=>notice(t('录像异常结束','Recording stopped unexpectedly'))
+  active.onstop=()=>{
+    output.getTracks().forEach(track=>track.stop())
+    if(recorder!==active)return
+    recorder=null;recordAudio=null
+    if(chunks.length){
+     if($('save').href)URL.revokeObjectURL($('save').href)
+     $('save').href=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));$('save').hidden=false
+    }else{
+     notice(t('没有录到画面。请等预览更新后再停止录像。','No frames were recorded. Wait for the preview to update before stopping.'))
+    }
+    $('record').textContent=t('开始录像','Record')
+    $('record').disabled=phase!=='active'||$('result').hidden
+    showDevices()
+  }
+  recorder=active
+  active.start(1000);$('record').textContent=t('停止录像','Stop recording');showDevices()
+ }catch(e){
+  output?.getTracks().forEach(track=>track.stop())
+  recorder=null;recordAudio=null;notice(e.message)
  }
- recorder.start(1000);$('record').textContent=t('停止录像','Stop recording');showDevices()
 }
 $('pause').onclick=()=>{
  paused=!paused;stream?.getTracks().forEach(track=>track.enabled=!paused)
+ if(paused){samples=[];clearTimeout(playTimer)}
  $('pause').textContent=paused?t('继续输入','Resume'):t('暂停输入','Pause')
  showDevices();if(!paused)next(epoch);else status(t('已暂停，保留本次会话','Input paused. Session retained.'))
 }
-$('stop').onclick=()=>{request('stop',true).catch(()=>{});end()}
-$('start').onclick=()=>start().catch(fail)
-$('update').onclick=()=>{revision=true;if(!waiting)next(epoch);status(t('修改将在下批输入前应用','Updates apply before the next batch'))}
-$('full').onclick=()=>$('screen').requestFullscreen()
+$('stop').onclick=()=>{if(ownsSession)stopRemote();end()}
+$('start').onclick=()=>{
+ if(phase!=='idle'||cloudPending)return
+ const turn=++epoch
+ setPhase('starting')
+ start(turn).catch(e=>fail(e,turn))
+}
+$('update').onclick=()=>{
+ notice()
+ try{
+  if(refsRead)throw Error(t('请等待参考图加载完成','Wait for the reference images to load'))
+  revision=settings('update')
+  status(t('修改将在下批输入前应用','Updates apply before the next batch'))
+  if(!waiting)void next(epoch)
+ }catch(e){notice(e.message)}
+}
+$('full').onclick=async()=>{
+ try{await $('screen').requestFullscreen()}catch{notice(t('当前浏览器无法开启全屏','Full screen is unavailable in this browser'))}
+}
 $('cloud').onclick=()=>$('consent').showModal()
 $('cancel').onclick=()=>$('consent').close()
 $('agree').onclick=async()=>{
  $('consent').close()
+ const turn=epoch
+ cloudPending=true;setPhase(phase);notice()
  try{
+  await stopping
+  if(turn!==epoch)return
   await request('enable',true)
-  $('studio').src='studio';$('studio').hidden=false;$('back').hidden=false;$('cloud').hidden=$('local').hidden=true
+  if(turn!==epoch){stopRemote();return}
+  $('studio').src='studio?'+new URLSearchParams({tool:config.task,lang:en?'en':'zh-CN'})
+  $('studio').hidden=false;$('back').hidden=false;$('cloud').hidden=$('local').hidden=true
+  $('back').textContent=t('返回本机直控','Back to local')
   $('connection').textContent=t('联网导演已启用','Cloud director enabled')
- }catch(e){status(e.message)}
+  setPhase('cloud')
+ }catch(e){if(turn===epoch)notice(e.message)}finally{cloudPending=false;setPhase(phase)}
 }
 $('back').onclick=async()=>{
- $('studio').src='about:blank';$('studio').hidden=true;$('back').hidden=true;$('cloud').hidden=$('local').hidden=false
- try{await wait(350);await request('disable',true);await init()}catch(e){status(e.message)}
+ const button=$('back')
+ button.disabled=true;notice()
+ try{
+  await request('stop',true)
+ }catch(e){
+  notice(e.message);button.disabled=false;button.focus()
+  return
+ }
+ $('studio').src='about:blank';$('studio').hidden=true;button.hidden=true;button.disabled=false
+ $('cloud').hidden=$('local').hidden=false
+ await loadStatus()
+ const next=$('retry').hidden?$('cloud'):$('retry')
+ next.focus()
 }
-window.addEventListener('pagehide',()=>{end(false);fetch('stop',{method:'POST',keepalive:true,headers:{'X-Vidu-Action':'confirm'}}).catch(()=>{})})
-init().catch(fail)
+$('retry').onclick=async()=>{
+ await loadStatus()
+ const next=$('retry').hidden?$('start'):$('retry')
+ next.focus()
+}
+window.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!e.defaultPrevented&&!document.fullscreenElement&&!$('consent').open&&window.parent!==window){
+  window.parent.postMessage({type:'vidus3:close'},location.origin)
+ }
+})
+window.addEventListener('vidus3:dispose',()=>end(false))
+window.addEventListener('pagehide',()=>{if(ownsSession||phase==='cloud')stopRemote();end(false)})
+loadStatus()
 </script></body></html>

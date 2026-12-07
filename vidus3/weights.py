@@ -7,7 +7,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import stat
 import threading
 import time
 from contextlib import contextmanager
@@ -18,6 +20,25 @@ MODELS = ("editing-mini", "avatar-mini", "editing-pro", "avatar-pro")
 
 class Interrupted(InterruptedError):
     pass
+
+
+class DiskSpaceError(OSError):
+    pass
+
+
+def file_size(path):
+    try:
+        info=path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_size if stat.S_ISREG(info.st_mode) else None
+
+
+def partial_size(part, expected):
+    if part.is_symlink():
+        return 0
+    size=file_size(part) or 0
+    return size if size<=expected else 0
 
 
 def files_for(model: str, precision="quantized"):
@@ -41,7 +62,7 @@ def cached_path(item, cache=None):
     repo = item["repo"]
     folders = Path(cache) / ("models--" + repo.replace("/", "--")) / "snapshots"
     p = folders / LOCK["revisions"][repo] / item["source"]
-    return p if p.is_file() and p.stat().st_size == item["size"] else None
+    return p if file_size(p) == item["size"] else None
 
 
 def scan(root, model, precision="quantized"):
@@ -51,12 +72,9 @@ def scan(root, model, precision="quantized"):
     partial = 0
     for f in entries:
         path = root / f["path"]
-        if not path.is_file() or path.stat().st_size != f["size"]:
+        if file_size(path) != f["size"]:
             missing.append(f)
-            try:
-                partial+=min(f["size"],os.stat(str(path)+".part").st_size)
-            except FileNotFoundError:
-                pass
+            partial+=partial_size(path.with_name(path.name+".part"),f["size"])
     return dict(model=model, count=len(entries), total=sum(f["size"] for f in entries),
                 missing=[x["path"] for x in missing], needed=sum(x["size"] for x in missing)-partial, partial=partial,
                 ready=not missing)
@@ -76,7 +94,7 @@ def digest(path, item, stop=None, report=None):
 
 
 @contextmanager
-def acquire_part(part, stop, update):
+def acquire_part(part, size, stop, update):
     from filelock import FileLock, Timeout
     lock=FileLock(str(part)+".lock")
     while not stop.is_set():
@@ -84,7 +102,7 @@ def acquire_part(part, stop, update):
             lock.acquire(timeout=.5)
             break
         except Timeout:
-            update("waiting",part.stat().st_size if part.exists() else 0)
+            update("waiting",partial_size(part,size))
     else:
         raise Interrupted("已暂停")
     try:
@@ -103,16 +121,45 @@ def ensure_file(root, item, stop, notify, token=None, cache=None, verify=False):
     size = item["size"]
     def update(stage, amount):
         notify({"path": item["path"], "stage": stage, "bytes": amount, "size": size})
-    with acquire_part(part,stop,update):
+    def complete():
+        if file_size(part)!=size:
+            return False
+        if not digest(part,item,stop,lambda n:update("verify",n)):
+            part.unlink()
+            return False
+        if stop.is_set():
+            raise Interrupted("已暂停，保留下载进度")
+        os.replace(part,target)
+        update("done",size)
+        return True
+    with acquire_part(part,size,stop,update):
         if stop.is_set():
             raise Interrupted("已暂停")
-        if target.is_file() and target.stat().st_size == size:
+        if file_size(target) == size:
             if not verify or digest(target, item, stop, lambda n: update("verify", n)):
                 update("cached", size)
                 return
+        if part.is_symlink() or (file_size(part) or 0)>size:
+            part.unlink()
+        if complete():
+            return
+        offset=partial_size(part,size)
+        needed=size-offset
+        if needed>shutil.disk_usage(target.parent).free:
+            raise DiskSpaceError(f"可用磁盘空间不足，还需 {needed / 2**30:.2f} GiB")
         old = cached_path(item, cache)
         if old and digest(old, item, stop):
-            shutil.copyfile(old, part)
+            # A failed prefix check triggers one clean copy of the verified cache.
+            for start in (offset,0) if offset else (0,):
+                with old.open("rb") as src, part.open("ab" if start else "wb") as out:
+                    src.seek(start)
+                    while chunk:=src.read(4<<20):
+                        if stop.is_set():
+                            raise Interrupted("已暂停，保留下载进度")
+                        out.write(chunk)
+                        update("copy",out.tell())
+                if complete():
+                    return
         repo = item["repo"]
         url = f"https://huggingface.co/{repo}/resolve/{LOCK['revisions'][repo]}/{item['source']}"
         headers = {"Accept-Encoding": "identity", "User-Agent": "ViduS3-T8/0.1"}
@@ -137,28 +184,30 @@ def ensure_file(root, item, stop, notify, token=None, cache=None, verify=False):
                             if r.history and attempt < 3:
                                 raise requests.ConnectionError("temporary signed URL failure")
                             raise PermissionError(f"{repo} 访问被拒绝，请检查 Hugging Face 登录和模型许可")
+                        if r.status_code in (404,410) and not r.history:
+                            raise ValueError(f"{repo} 未找到固定版本文件 {item['source']} (HTTP {r.status_code})")
                         if r.status_code not in (200, 206):
                             raise requests.ConnectionError(f"HTTP {r.status_code}")
-                        if r.status_code == 206 and not r.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
-                            raise requests.ConnectionError("Content-Range mismatch")
-                        if r.status_code == 200:
-                            offset = 0
+                        if r.status_code == 206:
+                            span=re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",r.headers.get("Content-Range",""))
+                            if not span or not offset==int(span[1])<=int(span[2])<int(span[3])==size:
+                                raise requests.ConnectionError("Content-Range mismatch")
+                        # A server may ignore Range. Rewrite from byte zero while keeping
+                        # the old tail available if a full-response retry is interrupted.
+                        mode = ("ab" if r.status_code==206 else "r+b") if offset else "wb"
                         update("download", offset)
-                        with part.open("ab" if offset else "wb") as out:
+                        with part.open(mode) as out:
                             for chunk in r.iter_content(2 << 20):
                                 if stop.is_set():
                                     raise Interrupted("已暂停，保留下载进度")
                                 if out.tell() + len(chunk) > size:
                                     raise ValueError("服务端文件尺寸不符 " + item["path"])
                                 out.write(chunk)
-                                update("download", out.tell())
+                                update("download", max(offset,out.tell()))
                 if part.stat().st_size != size:
                     raise requests.ConnectionError("short read")
-                if not digest(part, item, stop, lambda n: update("verify", n)):
-                    part.unlink()
+                if not complete():
                     raise requests.ConnectionError("checksum mismatch")
-                os.replace(part, target)
-                update("done", size)
                 return
             except requests.RequestException as err:
                 last_error = str(err) if type(err) is requests.ConnectionError and len(str(err)) < 60 else type(err).__name__
@@ -182,7 +231,12 @@ def download(root, models, *, precision="quantized", token=None, cache=None, sto
             token = get_token()
         except ImportError:
             token = os.environ.get("HF_TOKEN")
-    cache = cache or os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache/huggingface/hub"
+    if not cache:
+        try:
+            from huggingface_hub.constants import HF_HUB_CACHE
+            cache=HF_HUB_CACHE
+        except ImportError:
+            cache=os.environ.get("HF_HUB_CACHE") or Path.home()/".cache/huggingface/hub"
     items = {}
     for m in models:
         for f in files_for(m, precision):
@@ -190,11 +244,14 @@ def download(root, models, *, precision="quantized", token=None, cache=None, sto
     need = 0
     for name, f in items.items():
         p = root / name
-        if not p.is_file() or p.stat().st_size != f["size"]:
+        if file_size(p) != f["size"]:
             part = p.with_name(p.name + ".part")
-            need += max(0, f["size"] - (part.stat().st_size if part.exists() else 0))
+            downloaded=partial_size(part,f["size"])
+            # A second process may have just promoted its completed partial.
+            if file_size(p)!=f["size"]:
+                need+=f["size"]-downloaded
     if need > shutil.disk_usage(root).free:
-        raise OSError(f"可用磁盘空间不足，还需 {need / 2**30:.2f} GiB")
+        raise DiskSpaceError(f"可用磁盘空间不足，还需 {need / 2**30:.2f} GiB")
     errors = []
     with ThreadPoolExecutor(max_workers=max(1, min(12, workers))) as pool:
         futures = {pool.submit(ensure_file, root, item, stop, notify, token, cache, verify): name
@@ -203,11 +260,12 @@ def download(root, models, *, precision="quantized", token=None, cache=None, sto
             try:
                 future.result()
             except Interrupted:
+                stop.set()
                 for f in futures:
                     f.cancel()
                 raise
             except Exception as err:
-                message=str(err) if isinstance(err,(ValueError,RuntimeError,PermissionError)) else type(err).__name__
+                message=str(err) if isinstance(err,(ValueError,RuntimeError,PermissionError,DiskSpaceError)) else type(err).__name__
                 errors.append(f"{futures[future]} — {message}")
                 notify({"stage": "error", "path": futures[future], "message": message})
     if errors:

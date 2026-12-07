@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import gc
 import json
 import math
-import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -86,11 +85,18 @@ class LoadModel(io.ComfyNode):
         description="按需加载。节点仅在生成时分配 GPU；不会下载模型、启动桌面程序或调用外部视频服务。")
 
     @classmethod
+    def fingerprint_inputs(cls, directory=None, **kwargs):
+        # The visible option can stay unchanged when local_models.json is edited.
+        path = roots().get(directory)
+        return str(path) if path is not None else None
+
+    @classmethod
     def execute(cls, model, directory, placement="auto", attention="auto", text_device="auto",
                 precision="quantized", devices="single", gpu=0):
-        if directory not in roots() or model not in weights.MODELS:
+        paths=roots()
+        if directory not in paths or model not in weights.MODELS:
             raise ValueError("请选择已注册的模型目录或刷新节点列表")
-        return io.NodeOutput(ModelSelection(model, roots()[directory], placement, attention,
+        return io.NodeOutput(ModelSelection(model, paths[directory], placement, attention,
                                             text_device, precision, devices=="nccl-4", gpu))
 
 
@@ -116,7 +122,8 @@ class InspectModel(io.ComfyNode):
             counts = {}
             def receive(event):
                 if event["stage"] != "error":
-                    counts[event["path"]] = event["size"] if event["stage"] == "verify" else event["bytes"]
+                    path=event["path"]
+                    counts[path] = max(counts.get(path,0),event["bytes"])
             with ThreadPoolExecutor(1) as pool:
                 future = pool.submit(weights.download, model.root, [model.model], precision=model.precision,
                                      stop=stop, notify=receive, verify=action=="verify-and-repair")
@@ -173,8 +180,10 @@ class ReferenceEvent(io.ComfyNode):
 
 def write_image(image, target):
     from PIL import Image
-    if image.ndim != 4 or image.shape[0] != 1 or image.shape[-1] not in (3,4):
+    if image.ndim != 4 or image.shape[0] != 1 or image.shape[-1] not in (3,4) or not all(image.shape[1:3]):
         raise ValueError("请为每个插槽提供一张 RGB 或 RGBA 图片，请先从批次中选择一张")
+    if not image.isfinite().all().item():
+        raise ValueError("图片包含无效像素，请换用有效的 RGB 或 RGBA 图片")
     arr = image[0].detach().float().clamp(0,1).mul(255).round().byte().cpu().numpy()
     Image.fromarray(arr).save(target)
     return target
@@ -185,7 +194,10 @@ def write_audio(audio, target):
     value = audio["waveform"]
     if value.ndim != 3 or value.shape[0] != 1 or value.shape[1] not in (1,2):
         raise ValueError("数字人需要一条单声道或双声道音频")
-    sf.write(str(target),value[0].detach().cpu().float().T.numpy(),int(audio["sample_rate"]),subtype="FLOAT")
+    rate=int(audio["sample_rate"])
+    if rate<=0 or not value.shape[2] or not value.isfinite().all().item():
+        raise ValueError("音频为空、采样率无效或包含非有限数值")
+    sf.write(str(target),value[0].detach().cpu().float().T.numpy(),rate,subtype="FLOAT")
     return target
 
 
@@ -306,14 +318,22 @@ class Save(io.ComfyNode):
             raise ValueError("请连接本次推理的报告")
         output=Path(folder_paths.get_output_directory()).resolve()
         dest,name,counter,sub,_=folder_paths.get_save_image_path(filename_prefix,str(output),*video.get_dimensions())
-        path=Path(dest)/f"{name}_{counter:05}_.mp4"
-        if not path.resolve().is_relative_to(output):
+        if not Path(dest).resolve().is_relative_to(output):
             raise ValueError("输出超出 ComfyUI 输出目录")
         with tempfile.TemporaryDirectory(dir=dest) as tmp:
             summary=Path(tmp)/"report.json"
             summary.write_text(json.dumps(detail,indent=2,ensure_ascii=False),encoding="utf8")
             src=write_video(video,Path(tmp)/"out.mp4")
-            publish_pair(src,summary,path)
+            while True:
+                check()
+                path=Path(dest)/f"{name}_{counter:05}_.mp4"
+                if not path.resolve().is_relative_to(output):
+                    raise ValueError("输出超出 ComfyUI 输出目录")
+                try:
+                    publish_pair(src,summary,path,check=check)
+                    break
+                except FileExistsError:
+                    counter+=1
         return io.NodeOutput(InputImpl.VideoFromFile(str(path)),ui=ui.PreviewVideo([ui.SavedResult(path.name,sub,io.FolderType.output)]))
 
 
@@ -349,6 +369,8 @@ class Live(io.ComfyNode):
     @classmethod
     def execute(cls,model,resolution="384",seed=42):
         from .live_host import issue
+        if model.multi:
+            raise ValueError("实时节点使用单卡推理，请在加载模型节点把 devices 设为 single")
         ticket=issue(model,resolution,seed)
         status=f"{model.model} · 点击打开实时面板，尚未启用采集"
         return io.NodeOutput(ticket,status,ui={"vidu_live":[ticket],"text":[status]})

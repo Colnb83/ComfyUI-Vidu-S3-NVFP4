@@ -21,3 +21,4 @@ userdata/
 .github/
 .gitignore
 安装依赖.cmd
+desktop/

@@ -22,6 +22,7 @@ from .generation_api import (
     generate_recap_prompt,
 )
 from .model_api import ModelAdmission
+from .model_api import ModelSelection
 from .public_config import public_config as service_public_config
 from .realtime_presets import INVALID_CONFIGURATION, RealtimePresets, load_realtime_presets
 from .realtime_session import RealtimeSession
@@ -63,11 +64,13 @@ async def lifespan(application: FastAPI):
     except asyncio.TimeoutError:
         application.state.realtime_presets = RealtimePresets(error=INVALID_CONFIGURATION)
     application.state.recap_translator = RecapTranslator.from_environment()
+    application.state.model_admission = ModelAdmission()
     try:
         yield
     finally:
         del application.state.recap_translator
         del application.state.realtime_presets
+        del application.state.model_admission
 
 
 def studio_dir() -> Path:
@@ -95,9 +98,24 @@ def studio_file(name: str) -> str:
 
 
 app = FastAPI(title="Vidu S3 Director", lifespan=lifespan, docs_url=None, redoc_url=None)
-model_admission = ModelAdmission()
-app.get("/api/v1/models")(model_admission.state)
-app.post("/api/v1/models/switch")(model_admission.switch)
+
+
+def new_app() -> FastAPI:
+    """Keep app-scoped presets and translation state separate for each live panel."""
+    application = FastAPI(title=app.title, docs_url=None, redoc_url=None, openapi_url=None,
+                          exception_handlers=app.exception_handlers)
+    application.router.routes.extend(app.router.routes)
+    return application
+
+
+@app.get("/api/v1/models")
+async def model_state(request: Request) -> JSONResponse:
+    return await request.app.state.model_admission.state()
+
+
+@app.post("/api/v1/models/switch")
+async def model_switch(request: Request, selection: ModelSelection) -> JSONResponse:
+    return await request.app.state.model_admission.switch(selection)
 
 
 def _presets(request: Request) -> RealtimePresets:
@@ -232,7 +250,7 @@ async def api_generate_recap_prompt(
 
 @app.websocket("/ws")
 async def websocket_session(websocket: WebSocket) -> None:
-    async with model_admission.workspace(websocket, "avatar") as available:
+    async with websocket.app.state.model_admission.workspace(websocket, "avatar") as available:
         if available:
             await websocket.accept()
             await RealtimeSession(websocket).run()
@@ -240,6 +258,6 @@ async def websocket_session(websocket: WebSocket) -> None:
 
 @app.websocket("/ws/editing")
 async def editing_websocket_session(websocket: WebSocket) -> None:
-    async with model_admission.workspace(websocket, "editing") as available:
+    async with websocket.app.state.model_admission.workspace(websocket, "editing") as available:
         if available:
             await run_editing_session(websocket)

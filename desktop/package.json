@@ -1,0 +1,10 @@
+{
+  "name": "vidu-s3-desktop",
+  "productName": "Vidu S3",
+  "version": "0.2.0",
+  "private": true,
+  "main": "entry.js",
+  "viduRuntime": "windows-x64-electron43.3.0-py312-cuda130-r1",
+  "scripts": { "start": "electron ." },
+  "devDependencies": { "electron": "43.3.0" }
+}

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from dataclasses import replace
 import io
 import json
@@ -29,6 +29,8 @@ PRESETS={"384":384,"512":512,"768":768,"360p":480,"480p":640,"540p":720,"720p":9
 
 def decode_image(item):
     from PIL import Image, ImageOps
+    if not isinstance(item, str) or len(item) > 12*1024**2:
+        raise ValueError("请选择不超过 8 MiB 的有效图片")
     data=base64.b64decode(item.split(",",1)[-1],validate=True)
     if not 0<len(data)<=8*1024**2:
         raise ValueError("各图片须小于 8 MiB")
@@ -42,24 +44,38 @@ def decode_image(item):
         return im,buff.getvalue()
 
 
-def apply_inputs(runtime,message,initial=False):
-    from .engine.runtime.references import ReferenceBatch,reference_pixels
+def prepare_settings(runtime,message,initial):
     from .engine.runtime.contracts import model_resolution
     from .request import check_labels
-    prompt=message.get("prompt","").strip()
+    from PIL import UnidentifiedImageError
+    prompt=message.get("prompt")
     images=message.get("images",[])
-    if not prompt or len(prompt)>16000:
+    if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>16000:
         raise ValueError("请填写 1–16000 字符的提示词")
     if not isinstance(images,list) or len(images)>(3 if runtime.job.task=="avatar" else 2):
         raise ValueError("参考图数量超出当前模型的限制")
     check_labels(prompt,len(images),0)
-    refs=[decode_image(s)[1] for s in images]
+    try:
+        refs=[decode_image(s)[1] for s in images]
+        portrait=decode_image(message.get("portrait"))[0] if initial and runtime.job.task=="avatar" else None
+    except (UnidentifiedImageError,OSError) as exc:
+        raise ValueError("不能读取选中的图片") from exc
+    if runtime.job.task=="avatar":
+        return prompt.strip(),refs,portrait
+    width,height=message.get("width"),message.get("height")
+    if type(width) is not int or type(height) is not int or min(width,height)<16 or max(width,height)>8192 or max(width,height)>min(width,height)*4:
+        raise ValueError("视频尺寸或宽高比超出支持范围")
+    h,w=model_resolution(width,height,runtime.preset)
+    return prompt.strip(),refs,(w,h)
+
+
+def apply_inputs(runtime,message,initial=False,*,prepared=None):
+    from .engine.runtime.references import ReferenceBatch,reference_pixels
+    prompt,refs,geometry=prepare_settings(runtime,message,initial) if prepared is None else prepared
     if runtime.job.task=="avatar":
         if initial:
-            img,_=decode_image(message["portrait"])
+            img=geometry
             geometry=runtime.session_start(img.tobytes(),img.width,img.height,prompt,encode=False)
-        else:
-            geometry=None
         if refs or runtime.references:
             revision=runtime.queue_revision+1
             items={f"{revision}-{i}":("image/jpeg",data) for i,data in enumerate(refs)}
@@ -67,10 +83,7 @@ def apply_inputs(runtime,message,initial=False):
         elif not initial:
             runtime.update_prompt(prompt,runtime.index+1)
         return geometry
-    width,height=int(message["width"]),int(message["height"])
-    if min(width,height)<16 or max(width,height)>8192 or max(width,height)>min(width,height)*4:
-        raise ValueError("视频尺寸或宽高比超出支持范围")
-    h,w=model_resolution(width,height,runtime.preset)
+    w,h=geometry
     condition=runtime.encode_caption(prompt)
     for data in refs:
         condition+= (runtime.encode_reference(*reference_pixels("image/jpeg",data,runtime.preset)),)
@@ -95,6 +108,7 @@ def generate(runtime,data,first):
         frames=np.frombuffer(pixels,dtype=np.uint8).reshape(n,runtime.height*2,runtime.width*2,3)
     result=[]
     for frame in frames:
+        runtime.check()
         buf=io.BytesIO()
         Image.fromarray(frame).save(buf,"JPEG",quality=90)
         result.append(buf.getvalue())
@@ -113,6 +127,7 @@ class LiveHub:
         self.allow_model=allow_model
         self.guard=threading.RLock()
         self.manual_runtime=None
+        self.manual_stop=None
         self.busy=False
         self.network=False
         self.director=None
@@ -120,10 +135,10 @@ class LiveHub:
         self.director_stack=AsyncExitStack()
         self.engine_stack=AsyncExitStack()
         self.start_lock=asyncio.Lock()
+        self.director_lock=asyncio.Lock()
         self.closed=False
         self.last_seen=time.monotonic()
         self.sockets=0
-        self.error=None
         self.generation=0
         self.urlkey=secrets.token_urlsafe(24)
 
@@ -150,10 +165,12 @@ class LiveHub:
                     self.job=replace(self.job,model=name)
             models=[dict(id=m,task=m.split("-")[0],variant=m.split("-")[1],label=m.replace("-"," ").title()) for m in weights.MODELS]
             return 200,dict(models=models,active_model=self.job.model,target_model=None,status="ready",
-                            busy=bool(self.busy or self.sockets),error=self.error)
+                            busy=bool(self.busy or self.sockets),error=None,can_switch=self.allow_model)
 
     async def engine(self):
         async with self.start_lock:
+            if self.closed or (transport.current.get() is self and not self.network):
+                raise RuntimeError("实时会话已关闭")
             if self.server and self.server.supervisor.job.model==self.job.model:
                 return self.server
             await self.end_engine()
@@ -165,6 +182,10 @@ class LiveHub:
             # User-provided moderation/RTMP settings stay local. Never enable public streaming implicitly.
             if self.network and os.getenv("VIDUS3_LIVE_CONFIG"):
                 user=yaml.safe_load(Path(os.environ["VIDUS3_LIVE_CONFIG"]).read_text(encoding="utf8"))
+                if user is None:
+                    user={}
+                if not isinstance(user,dict):
+                    raise ValueError("VIDUS3_LIVE_CONFIG 应为 YAML 配置映射")
                 for key in ("rtmp","yidun","http_flv","analysis","media"):
                     if key in user:
                         cfg[key]=user[key]
@@ -193,18 +214,58 @@ class LiveHub:
 
     async def end_network(self):
         self.network=False
-        await self.end_engine()
-        if self.director:
-            await self.director_stack.aclose()
-            self.director_stack=AsyncExitStack()
-            self.director=None
+        async with self.start_lock:
+            await self.end_engine()
+        async with self.director_lock:
+            if self.director:
+                await self.director_stack.aclose()
+                self.director_stack=AsyncExitStack()
+                self.director=None
+
+    async def director_app(self):
+        async with self.director_lock:
+            if not self.network:
+                return None
+            if self.director is None:
+                from .director.service import serve
+                application=serve.new_app()
+                await self.director_stack.enter_async_context(serve.lifespan(application))
+                self.director=application
+            return self.director
 
     async def close(self):
         self.closed=True
         if self.manual_runtime:
-            self.manual_runtime.cancel.set()
+            self.stop_manual()
             await asyncio.to_thread(self.manual_runtime.close)
         await self.end_network()
+
+    def stop_manual(self):
+        if self.manual_runtime:
+            self.manual_runtime.cancel.set()
+        if self.manual_stop:
+            self.manual_stop.set()
+
+    async def read_local(self,ws,inbox,stop):
+        """Keep disconnect and Stop observable while the GPU worker is busy."""
+        try:
+            while not stop.is_set():
+                msg=await ws.receive()
+                self.last_seen=time.monotonic()
+                if msg["type"]=="websocket.disconnect":
+                    return
+                text=msg.get("text")
+                if text is not None and len(text)<=1024:
+                    with suppress(ValueError):
+                        command=json.loads(text)
+                        if isinstance(command,dict) and command.get("type")=="stop":
+                            return
+                try:
+                    inbox.put_nowait(msg)
+                except asyncio.QueueFull as error:
+                    raise ValueError("实时输入尚未处理，请等待当前批次结束") from error
+        finally:
+            self.stop_manual()
 
     async def local(self,ws):
         await ws.accept()
@@ -213,21 +274,37 @@ class LiveHub:
             await ws.close(1008)
             return
         self.busy=True
-        runtime=self.manual_runtime=self.runtime()
-        runtime.raw_preview=True
+        self.generation+=1
+        runtime=None
+        reader=None
+        self.manual_stop=stop=asyncio.Event()
+        stopped=asyncio.create_task(stop.wait())
         try:
+            runtime=self.manual_runtime=self.runtime()
+            runtime.raw_preview=True
+            inbox=asyncio.Queue(maxsize=4)
+            reader=asyncio.create_task(self.read_local(ws,inbox,stop))
             first=True
             ready=False
-            await ws.send_json({"type":"connected","model":self.job.model})
-            while not self.closed:
-                msg=await ws.receive()
-                self.last_seen=time.monotonic()
-                if msg["type"]=="websocket.disconnect":
-                    return
+            await ws.send_json({"type":"connected","model":self.job.model,"generation":self.generation})
+            while not self.closed and not stop.is_set():
+                incoming=asyncio.create_task(inbox.get())
+                try:
+                    done,_=await asyncio.wait((incoming,stopped),return_when=asyncio.FIRST_COMPLETED)
+                    if stopped in done:
+                        break
+                    msg=incoming.result()
+                finally:
+                    if not incoming.done():
+                        incoming.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await incoming
                 if msg.get("text") is not None:
                     if len(msg["text"])>32*1024**2:
                         raise ValueError("素材过大")
                     command=json.loads(msg["text"])
+                    if not isinstance(command,dict):
+                        raise ValueError("不支持的会话操作")
                     action=command.get("type")
                     if action=="stop":
                         break
@@ -236,8 +313,21 @@ class LiveHub:
                         continue
                     if action not in ("start","update") or ready!=(action=="update"):
                         raise ValueError("不支持的会话操作")
+                    try:
+                        prepared=await asyncio.to_thread(prepare_settings,runtime,command,not ready)
+                    except ValueError as exc:
+                        if not ready:
+                            raise
+                        if stop.is_set():
+                            break
+                        await ws.send_json({"type":"rejected","detail":safe_message(exc)})
+                        continue
+                    if stop.is_set():
+                        break
                     await ws.send_json({"type":"loading"})
-                    size=await asyncio.to_thread(apply_inputs,runtime,command,not ready)
+                    size=await asyncio.to_thread(apply_inputs,runtime,command,not ready,prepared=prepared)
+                    if stop.is_set():
+                        break
                     ready=True
                     if runtime.job.task=="editing":
                         first=True
@@ -247,26 +337,42 @@ class LiveHub:
                     if len(data)>32*1024**2:
                         raise ValueError("输入过大")
                     frames=await asyncio.to_thread(generate,runtime,data,first)
+                    if stop.is_set():
+                        break
                     first=False
                     await ws.send_json(dict(type="result",count=len(frames)))
                     for frame in frames:
+                        if stop.is_set():
+                            break
                         await ws.send_bytes(frame)
                 else:
                     raise ValueError("请先设置首帧和提示词")
         except (WebSocketDisconnect,ConnectionError):
             pass
         except Exception as exc:
-            self.error=safe_message(exc)
-            try:
-                await ws.send_json(dict(type="error",detail=self.error))
-            except Exception:
-                pass
+            if not stop.is_set():
+                with suppress(Exception):
+                    await ws.send_json(dict(type="error",detail=safe_message(exc)))
         finally:
-            runtime.cancel.set()
+            stopped.cancel()
+            with suppress(asyncio.CancelledError):
+                await stopped
+            if reader is not None:
+                reader.cancel()
+                try:
+                    await reader
+                except (asyncio.CancelledError,WebSocketDisconnect,ConnectionError):
+                    pass
+                except Exception as exc:
+                    with suppress(Exception):
+                        await ws.send_json(dict(type="error",detail=safe_message(exc)))
             try:
-                await asyncio.shield(asyncio.to_thread(runtime.close))
+                if runtime is not None:
+                    runtime.cancel.set()
+                    await asyncio.shield(asyncio.to_thread(runtime.close))
             finally:
                 self.manual_runtime=None
+                self.manual_stop=None
                 self.busy=False
             try:
                 await ws.close()
@@ -312,6 +418,7 @@ class LiveHub:
         if path=="/status" and not websocket:
             root=self.root_provider() if self.root_provider else self.job.root
             return await respond(dict(model=self.job.model,task=self.job.task,busy=self.busy or bool(self.sockets),
+                generation=self.generation if self.busy else None,
                 director=bool(os.getenv("DASHSCOPE_API_KEY")),network=self.network,
                 ready=weights.scan(root,self.job.model,self.job.precision)["ready"],resolution=self.job.resolution,
                 precision=self.job.precision,placement=self.job.placement,seed=self.job.seed,gpu=self.job.gpu,
@@ -320,8 +427,10 @@ class LiveHub:
             if scope["method"]!="POST" or dict(scope["headers"]).get(b"x-vidu-action")!=b"confirm":
                 return await respond({"detail":"请显式确认操作"},403)
             if path=="/stop":
-                if self.manual_runtime:
-                    self.manual_runtime.cancel.set()
+                requested=parse_qs(scope.get("query_string",b"").decode()).get("generation")
+                if requested is not None and (not self.busy or requested!=[str(self.generation)]):
+                    return await respond({"ok":True})
+                self.stop_manual()
                 if self.server:
                     self.server.supervisor.cancel.set()
                 if self.network:
@@ -342,10 +451,11 @@ class LiveHub:
             return await respond({"detail":"联网导演未启用"},403)
         token=transport.current.set(self)
         try:
-            if not self.director:
-                from .director.service import serve
-                await self.director_stack.enter_async_context(serve.lifespan(serve.app))
-                self.director=serve.app
+            director=await self.director_app()
+            if director is None:
+                if websocket:
+                    return await send({"type":"websocket.close","code":1008})
+                return await respond({"detail":"联网导演未启用"},403)
             if websocket:
                 self.sockets+=1
             try:
@@ -370,7 +480,7 @@ class LiveHub:
                     text=text.replace('const url = new URL(mediaUrl(info.url));','const url = new URL(mediaUrl("'+prefix+'/video/media"));')
                     text=text.replace('fetch(reference.url)','fetch(reference.url.startsWith("/") ? "'+prefix+'" + reference.url : reference.url)')
                     return await Response(text,media_type=mime,headers={"Referrer-Policy":"no-referrer"})(scope,receive,send)
-                return await self.director(scope,receive,send)
+                return await director(scope,receive,send)
             finally:
                 if websocket:
                     self.sockets-=1

@@ -329,10 +329,11 @@ def refine_decode(args, data: dict, low_res: list[torch.Tensor], device: torch.d
     return torch.cat(decoded) if decoded else None
 
 
-def probe_output(path: Path) -> dict:
+def probe_output(path: Path, *, check=lambda: None) -> dict:
     with av.open(str(path)) as container:
         frame_counts = Counter()
         for packet in container.demux():
+            check()
             frame_counts[packet.stream.index] += len(packet.decode())
 
         streams = []

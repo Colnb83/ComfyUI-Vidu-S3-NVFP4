@@ -21,12 +21,17 @@ def issue(model,resolution,seed):
     hub=LiveHub(job,allow_model=False)
     with LOCK:
         if len(HUBS)>=32:
-            key=next((k for k,h in HUBS.items() if not h.busy and not h.sockets),None)
+            idle=(k for k,h in HUBS.items() if not h.busy and not h.sockets and not h.network)
+            key=min(idle,key=lambda k:HUBS[k].last_seen,default=None)
             if key is None:
-                raise RuntimeError("请先结束未使用的实时会话")
+                raise RuntimeError("实时会话已满，请先结束会话或关闭联网导演")
             old=HUBS.pop(key)
-            if HOST is not None:
-                asyncio.run_coroutine_threadsafe(old.close(),HOST.loop)
+            if HOST is not None and not HOST.loop.is_closed():
+                closing=old.close()
+                try:
+                    asyncio.run_coroutine_threadsafe(closing,HOST.loop)
+                except RuntimeError:
+                    closing.close()
         HUBS[hub.urlkey]=hub
     return hub.urlkey
 

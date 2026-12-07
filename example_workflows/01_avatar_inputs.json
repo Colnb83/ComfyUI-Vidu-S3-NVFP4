@@ -28,6 +28,8 @@
         }
       ],
       "properties": {
+        "cnr_id": "comfyui-vidu-s3-t8",
+        "ver": "0.2.0",
         "Node name for S&R": "T8ViduS3LoadModel"
       },
       "widgets_values": [
@@ -169,6 +171,8 @@
         }
       ],
       "properties": {
+        "cnr_id": "comfyui-vidu-s3-t8",
+        "ver": "0.2.0",
         "Node name for S&R": "T8ViduS3Avatar"
       },
       "widgets_values": [
@@ -218,6 +222,8 @@
         }
       ],
       "properties": {
+        "cnr_id": "comfyui-vidu-s3-t8",
+        "ver": "0.2.0",
         "Node name for S&R": "T8ViduS3Save"
       },
       "widgets_values": [
@@ -256,6 +262,8 @@
         }
       ],
       "properties": {
+        "cnr_id": "comfyui-vidu-s3-t8",
+        "ver": "0.2.0",
         "Node name for S&R": "T8ViduS3Release"
       },
       "widgets_values": []

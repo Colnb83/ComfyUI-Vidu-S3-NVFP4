@@ -6,6 +6,8 @@
 
 ## 安装
 
+Windows 独立版可在 [GitHub Releases](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/latest) 下载 `Vidu-S3-Portable-Setup.zip`。解压后双击安装脚本，首次安装会从官方源下载运行时。后续兼容版本可在整合包的设置中自动下载，重启后生效。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md)
+
 在 ComfyUI Manager 中搜索 **Vidu S3**，选择发布者 **t8star** 的 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，安装后重启。手动安装时，在 ComfyUI 根目录使用宿主的 Python 执行以下命令，保留现有 CUDA 版 PyTorch。
 
 ```bash

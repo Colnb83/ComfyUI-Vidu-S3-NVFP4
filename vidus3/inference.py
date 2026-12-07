@@ -14,7 +14,7 @@ import time
 
 from . import UPSTREAM_REVISION, __version__
 from .request import Request
-from .weights import LOCK
+from .weights import file_size
 
 GPU_LOCK = threading.Lock()
 
@@ -48,14 +48,21 @@ def validate_model(job):
         required.append(folder / "config.json")
         index = folder / "model.safetensors.index.json"
         if index.is_file():
-            names = set(json.loads(index.read_text(encoding="utf8"))["weight_map"].values())
-            if not names or any(Path(n).name != n or not n.endswith(".safetensors") for n in names):
-                raise ValueError(f"权重分片索引无效 {folder.name}")
+            relative=index.relative_to(root).as_posix()
+            try:
+                mapping=json.loads(index.read_text(encoding="utf8"))["weight_map"]
+                if not isinstance(mapping,dict) or not mapping:
+                    raise ValueError("empty weight map")
+                if any(not isinstance(n,str) or Path(n).name!=n or not n.endswith(".safetensors") for n in mapping.values()):
+                    raise ValueError("invalid shard name")
+                names=set(mapping.values())
+            except (ValueError,KeyError,TypeError) as error:
+                raise ValueError(f"权重分片索引无效，请校验并修复模型：{relative}") from error
             required.extend(folder / n for n in names)
         else:
             required.append(folder / "model.safetensors")
     required.extend([d / "export_manifest.json" for d in (backbone, refiner)])
-    missing = [p.relative_to(root).as_posix() for p in required if not p.is_file() or not p.stat().st_size]
+    missing = [p.relative_to(root).as_posix() for p in dict.fromkeys(required) if not file_size(p)]
     if missing:
         raise FileNotFoundError(f"{job.model} 缺少 {len(missing)} 个组件，请先检查模型目录或下载修复。 " + "、".join(missing[:5]))
     for folder, kind in ((backbone, job.variant), (refiner, "refiner")):
@@ -119,7 +126,7 @@ def _execute(job, timeline, components, check, progress, preview, rank=0):
                 return
             progress("save", 0, 1)
             result = stream.mux()
-            probe = stages.probe_output(result)
+            probe = stages.probe_output(result,check=check)
             video = next(s for s in probe["streams"] if s["codec_type"] == "video")
             if (int(video.get("nb_read_frames", 0)) != stream.expected or video["avg_frame_rate"] != "24/1"
                     or (video["width"], video["height"]) != (stream.width, stream.height)):
@@ -140,28 +147,30 @@ def _execute(job, timeline, components, check, progress, preview, rank=0):
                 ranks=reports, media=probe, seconds=time.monotonic()-started)
             sidecar = folder / "result.json"
             sidecar.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf8")
-            check()
-            publish_pair(result, sidecar, job.output)
             progress("save", 1, 1)
+            check()
+            publish_pair(result, sidecar, job.output, check=check)
             return summary
 
 
-def publish_pair(video, report, destination):
+def publish_pair(video, report, destination, *, check=lambda: None):
     """No overwrite, including simultaneous jobs targeting the same output."""
     sidecar = destination.with_suffix(".json")
     created = []
     try:
         for src, dst in ((report, sidecar), (video, destination)):
+            check()
             try:
                 os.link(src, dst)
                 created.append(dst)
             except FileExistsError:
                 raise
             except OSError:
-                import shutil
                 with src.open("rb") as f, dst.open("xb") as out:
                     created.append(dst)
-                    shutil.copyfileobj(f, out)
+                    while chunk := f.read(4 << 20):
+                        check()
+                        out.write(chunk)
     except BaseException:
         for path in created:
             path.unlink(missing_ok=True)

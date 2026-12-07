@@ -318,6 +318,8 @@
       ];
       let language = "en";
       try { if (localStorage.getItem("vidu-studio-language") === "zh-CN") language = "zh-CN"; } catch {}
+      const requestedLanguage = new URLSearchParams(location.search).get("lang");
+      if (requestedLanguage === "en" || requestedLanguage === "zh-CN") language = requestedLanguage;
       document.documentElement.lang = language;
       const originals = new WeakMap();
       const attributes = ["alt", "aria-label", "placeholder", "title"];
@@ -404,7 +406,8 @@
       const styleUrl = (style, workspace) => {
         const params = new URLSearchParams({ tool: workspace });
         if (style === "studio") params.set("client", style);
-        return `/?${params}`;
+        if (clientParams.has("lang")) params.set("lang", document.documentElement.lang);
+        return `${location.pathname}?${params}`;
       };
       const workspaceLinks = ["avatar", "editing"].map(name => [name, document.getElementById(`workspace-${name}`)]);
       const updateWorkspaceLinks = () => {
@@ -440,7 +443,7 @@
           if (!state) return;
           controls.hidden = !catalog.length;
           const switching = requested || state.status === "switching";
-          select.disabled = switching;
+          select.disabled = switching || state.can_switch === false;
           change.disabled = select.disabled || (state.status === "ready" && select.value === state.active_model) || state.busy;
           let message = "";
           const active = modelLabel(state.active_model);
@@ -450,6 +453,9 @@
             const label = text(`正在切换到 ${target}…`, `Switching to ${target}…`);
             if (progressLabel.textContent !== label) progressLabel.textContent = label;
             if (!progress.open) progress.showModal();
+          } else if (state.can_switch === false) {
+            message = text(`当前使用 ${active}。在 ComfyUI 的加载模型节点切换模型，然后重新运行实时节点。`,
+              `Using ${active}. To change models, update the Load Model node in ComfyUI and run the Live node again.`);
           } else if (feedback === "model_busy" || (state.busy && select.value !== state.active_model)) {
             message = text("当前有会话，结束会话后才能切换模型。", "End the active session before switching models.");
           } else if (feedback) {
