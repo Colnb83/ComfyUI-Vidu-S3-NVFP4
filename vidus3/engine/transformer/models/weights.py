@@ -109,6 +109,12 @@ def local_partition(model, name, value, target):
         expected[-1] = per_rank // {"weight":2, "group_scale":16, "inv_smooth":1}[attr]
     if tuple(value.shape[1:]) != tuple(expected) or attr not in module._buffers:
         raise ValueError(f"{name}: expected four partitions of shape {expected}, got {tuple(value.shape)}")
+    if partition == "column" and os.environ.get("VIDU_MERGE_SLICES") == "1":
+        # Column slices share the input and smoothing, so the four packed slices
+        # concatenate along the output axis into one exact projection: one GEMM, no cat.
+        value = torch.cat(value.unbind(0), dim=-1 if attr == "channel_scale" else -2)
+        module._buffers[attr] = target.new_empty(value.shape)
+        return value
     module.local_tp = partition
     module._buffers[attr] = target.new_empty(value.shape)
     return value

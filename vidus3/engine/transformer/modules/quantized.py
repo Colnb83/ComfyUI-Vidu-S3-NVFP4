@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
+
 import torch
 from torch import Tensor, nn
 
 
-def _project_partitions(module, x, fn):
+def _project_partitions(module, x, fn, fused_rows=None):
     # Each row shard has an independent input smoother and activation scale.
     # Reproduce the four products first, then reduce, as in the distributed path.
     column = module.local_tp == "column"
@@ -14,6 +16,9 @@ def _project_partitions(module, x, fn):
         raise ValueError("Column projection input width does not match the export")
     if not column and x.shape[-1] != module.inv_smooth.shape[-1] * 4:
         raise ValueError("Row projection requires all four (possibly padded) input blocks")
+    if not column and fused_rows is not None and os.environ.get("VIDU_MERGE_SLICES") == "1":
+        # One fused quantize + one GEMM over all row slices (triton_ops/parts.py).
+        return fused_rows(x, module.weight, module.group_scale, module.channel_scale, module.inv_smooth)
     parts = [x] * 4 if column else x.chunk(4, dim=-1)
     outputs = [fn(part.contiguous(), module.weight[i], module.group_scale[i],
                   module.channel_scale[i], module.inv_smooth if column else module.inv_smooth[i])
@@ -65,7 +70,8 @@ class W4A8Linear(nn.Module):
         from ..triton_ops.w4a8 import w4a8_linear
 
         if getattr(self, "local_tp", None):
-            out = _project_partitions(self, x, w4a8_linear)
+            from ..triton_ops.parts import w4a8_linear_parts
+            out = _project_partitions(self, x, w4a8_linear, w4a8_linear_parts)
             return out if self.bias is None else out + self.bias
         if x.shape[-1] != self.in_features:
             raise ValueError(f"Expected {self.in_features} input channels, got {x.shape[-1]}")
@@ -98,8 +104,10 @@ class GroupedW4A8Linear(nn.Module):
         from ..triton_ops.moe import grouped_w4a8_linear
 
         if getattr(self, "local_tp", None):
+            from ..triton_ops.parts import grouped_w4a8_linear_parts
             return _project_partitions(
-                self, x, lambda *args: grouped_w4a8_linear(*args, routing, gather=gather))
+                self, x, lambda *args: grouped_w4a8_linear(*args, routing, gather=gather),
+                lambda *args: grouped_w4a8_linear_parts(*args, routing, gather=gather))
         if x.shape[-1] != self.in_features:
             raise ValueError(f"Expected {self.in_features} input channels, got {x.shape[-1]}")
         return grouped_w4a8_linear(x, self.weight, self.group_scale, self.channel_scale, self.inv_smooth,
