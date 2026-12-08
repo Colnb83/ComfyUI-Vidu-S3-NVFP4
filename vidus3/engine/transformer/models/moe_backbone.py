@@ -158,6 +158,10 @@ class ViduS3MoEBackbone(nn.Module):
                 block.precompute_adaln(embeddings)
             self.final_layer.precompute_adaln(embeddings)
         self.timestep_embed = None
+        # Local addition: VIDU_NVFP4_EXPERTS swaps the W4A8 routed experts for NVFP4 before placement,
+        # so only one copy of the experts is ever moved to the GPU.
+        from ..modules.nvfp4_experts import install
+        self.nvfp4_expert_blocks = install(self)
         from ...placement import place
         place(self)
         self.reset()
