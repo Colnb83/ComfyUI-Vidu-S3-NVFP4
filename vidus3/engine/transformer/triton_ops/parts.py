@@ -151,9 +151,14 @@ def w4a8_linear_parts(x: Tensor, weight: Tensor, group_scale: Tensor, channel_sc
     if m:
         with torch.cuda.device(x.device):
             quantized, row_scale = _quantize(flat, inv_smooth, m, parts, padded_k)
-            packed_matmul_parts[(triton.cdiv(m, 16), triton.cdiv(n, 64))](
+            # The FP32 slice sum doubles the accumulator registers: 64x64 tiles beat larger ones here
+            # (5632 rows: 123 -> ~320 TOPS; 256x128 spills). Bit-identical for every tile choice.
+            import os
+            bm, bn, bk, warps, stages = ((64, 64, 128, 4, 3) if os.environ.get("VIDU_GEMM_TILES") == "1" and m >= 256
+                                         else (16, 64, 128, 4, 3))
+            packed_matmul_parts[(triton.cdiv(m, bm), triton.cdiv(n, bn))](
                 quantized, row_scale, weight, group_scale, channel_scale, output,
-                m, n, padded_k, parts, 16, 64, 128, num_warps=4, num_stages=3, enable_fp_fusion=False,
+                m, n, padded_k, parts, bm, bn, bk, num_warps=warps, num_stages=stages, enable_fp_fusion=False,
             )
     return output.reshape(*x.shape[:-1], n)
 

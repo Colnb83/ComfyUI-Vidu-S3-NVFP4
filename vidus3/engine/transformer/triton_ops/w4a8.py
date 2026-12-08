@@ -7,6 +7,8 @@ factor. There is no TP layout or checkpoint conversion in this operator.
 
 from __future__ import annotations
 
+import os
+
 import torch
 import triton
 import triton.language as tl
@@ -88,13 +90,28 @@ def w4a8_quantize_rows(flat: Tensor, inv_smooth: Tensor) -> tuple[Tensor, Tensor
     return quantized, row_scale
 
 
+def gemm_tiles(m: int) -> tuple[int, int, int, int, int]:
+    """(BLOCK_M, BLOCK_N, BLOCK_K, warps, stages). Every choice is bit-identical: INT32 sums, same scaling.
+
+    VIDU_GEMM_TILES=1 (local change): large tiles unpack each weight tile once per 256 rows instead
+    of once per 16, 113 -> ~500 TOPS at 5632 rows on an RTX PRO 6000 (tests/tile_sweep.py).
+    """
+    if os.environ.get("VIDU_GEMM_TILES") == "1":
+        if m >= 2048:
+            return 256, 128, 64, 8, 3
+        if m >= 256:
+            return 64, 64, 128, 4, 3
+    return 16, 64, 128, 4, 3
+
+
 def packed_matmul_into(
     quantized: Tensor, row_scale: Tensor, weight: Tensor, group_scale: Tensor, channel_scale: Tensor, output: Tensor,
 ) -> None:
     m, n = output.shape
-    packed_matmul[(triton.cdiv(m, 16), triton.cdiv(n, 64))](
+    bm, bn, bk, warps, stages = gemm_tiles(m)
+    packed_matmul[(triton.cdiv(m, bm), triton.cdiv(n, bn))](
         quantized, row_scale, weight, group_scale, channel_scale, output,
-        m, n, quantized.shape[1], 16, 64, 128, num_warps=4, num_stages=3, enable_fp_fusion=False,
+        m, n, quantized.shape[1], bm, bn, bk, num_warps=warps, num_stages=stages, enable_fp_fusion=False,
     )
 
 
