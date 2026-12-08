@@ -1,3 +1,5 @@
+> **This fork (Colnb83/ComfyUI-Vidu-S3-NVFP4)** makes Vidu S3 Pro faster on one GPU: Avatar Pro goes from 1.63 to 0.87 s per denoise step, using NVFP4 experts and faster W4A8 kernels. See [README_EN.md](README_EN.md) for the details and [MODIFICATIONS.md](MODIFICATIONS.md) for every change. This product is based on Vidu S3.
+
 # Vidu S3 · ComfyUI 原生节点
 
 **简体中文** · [English](README_EN.md)　|　[模型下载](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)

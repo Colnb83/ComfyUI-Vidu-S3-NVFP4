@@ -1,3 +1,46 @@
+# Vidu S3 Pro on one GPU: NVFP4 experts and faster W4A8
+
+**This product is based on Vidu S3.** This is a fork of [T8mars/Comfyui-Vidu-S3-T8](https://github.com/T8mars/Comfyui-Vidu-S3-T8), the native ComfyUI nodes for [Vidu S3](https://github.com/shengshu-ai/Vidu-S3). It adds faster single-GPU kernels for the **Pro** models. All the original nodes and workflows are unchanged; the original README follows below.
+
+## What it adds
+
+These are the backbone denoise step times for Avatar Pro on one RTX PRO 6000 Blackwell (96 GB), with all blocks resident. The test uses the official 5 s example, timing the mean of steps 1–10:
+
+| Setting | s/step | Output |
+|---|---|---|
+| Original node | 1.63 | – |
+| `VIDU_MERGE_SLICES=1` | 1.36 | rounding-order drift only, no visible difference |
+| + `VIDU_GEMM_TILES=1` | 1.08 | bit-identical to the row above |
+| + `VIDU_NVFP4_EXPERTS=<dir>` | **0.87** | no perceptible difference in a side-by-side |
+
+The NVFP4 experts also lower peak backbone memory from 85.3 to 80.8 GiB.
+
+## Use
+
+1. Install this fork the same way as the original node (see below), on a Blackwell GPU (sm_120 or sm_100) with Triton 3.6 or newer.
+2. Download the original Vidu S3 Pro weights as usual. For NVFP4, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4).
+3. Start ComfyUI with:
+
+```bash
+VIDU_MERGE_SLICES=1 VIDU_GEMM_TILES=1 VIDU_NVFP4_EXPERTS=/path/to/Vidu-S3-Avatar-Pro-NVFP4 python main.py
+```
+
+`VIDU_NVFP4_EXPERTS` applies to Avatar Pro only. To make NVFP4 experts from another bf16 Pro export, run `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <out dir>`, which takes about 3 minutes on one card.
+
+Kernel checks:
+- `python nvfp4_tools/parts_check.py`
+- `python nvfp4_tools/nvfp4_kernel_check.py`
+
+To profile, set `VIDU_MODEL_ROOT=<models/Vidu-S3>` and run `python nvfp4_tools/profile_backbone.py`.
+
+Status: tested on Linux with one RTX PRO 6000 Blackwell, PyTorch 2.11 (CUDA 13.0) and Triton 3.6. It is not tested on Windows or on 32 GB cards. With the NVFP4 experts, Avatar Pro needs about 81 GiB to stay fully resident; smaller cards fall back to the node's block streaming.
+
+## Licence
+
+This fork keeps the original licensing: the Vidu S3 Community Model License Agreement (`LICENSE`), `NOTICE` and `THIRD_PARTY_NOTICES.md`. Every modification is listed in `MODIFICATIONS.md`.
+
+---
+
 # Vidu S3 · Native ComfyUI nodes
 
 [简体中文](README.md) · **English**　|　[Model downloads](https://huggingface.co/t8star/Vidu-S3-Comfy) · [Example workflows](example_workflows) · [Upstream project](https://github.com/shengshu-ai/Vidu-S3)
