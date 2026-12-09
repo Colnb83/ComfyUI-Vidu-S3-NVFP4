@@ -95,7 +95,7 @@ def _execute(job, timeline, components, check, progress, preview, rank=0):
     started = time.monotonic()
     report = dict(rank=rank, stages=[], tensors=[], prompt_changes=[], debug=job.debug, torch=torch.__version__,
                   cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(device))
-    policy = Policy(job.placement, check, progress, job.attention)
+    policy = Policy(job.placement, check, progress, job.attention, headroom_gib=job.headroom_gib)
     with torch.cuda.device(device), torch.inference_mode(), running(policy):
         args = parameters(job, timeline, components, torch, device)
         report["text_device"] = args.text_device
@@ -139,6 +139,7 @@ def _execute(job, timeline, components, check, progress, preview, rank=0):
                     change["images"] = len(change["images"])
             summary = dict(status="passed", version=__version__, upstream=UPSTREAM_REVISION,
                 model=job.model, precision=job.precision, attention=job.attention, placement=job.placement,
+                speedups=job.speedups, headroom_gib=job.headroom_gib,
                 resolution=job.resolution, seed=job.seed, duration=job.duration,
                 inputs_sha256=[hash_file(p, check) for p in paths if p],
                 checkpoint_manifests={k:hash_file(components[k] / "export_manifest.json", check)

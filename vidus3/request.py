@@ -13,6 +13,7 @@ from .weights import MODELS
 RESOLUTIONS = ("512", "384", "768", "360p", "480p", "540p", "720p", "1080p")
 # Fork addition: single-GPU speed-ups for the Pro W4A8 models (see MODIFICATIONS.md). "off" is the original behaviour.
 SPEEDUPS = ("off", "fast", "fast+nvfp4", "fast+nvfp4-all")
+NVFP4_REPOS = {"avatar-pro": "colinb83/Vidu-S3-Avatar-Pro-NVFP4", "editing-pro": "colinb83/Vidu-S3-Editing-Pro-NVFP4"}
 ASSETS = Path(__file__).parent / "assets"
 LABEL = re.compile(r"<Image(\d+)>", re.I)
 
@@ -59,6 +60,7 @@ class Request:
     multi: bool = False
     debug: bool = False
     speedups: str = "off"
+    headroom_gib: float = 0.0  # extra VRAM the placement keeps free; 0 = original behaviour
 
     @property
     def task(self):
@@ -84,8 +86,11 @@ class Request:
         if missing:
             raise ValueError(f"No NVFP4 {' and '.join(missing)} weights for {self.model}: expected "
                              f"{', '.join(str(self.nvfp4_folder() / (p + '.index.json')) for p in missing)} "
-                             "(for avatar-pro, download colinb83/Vidu-S3-Avatar-Pro-NVFP4 there; otherwise make them with "
-                             "nvfp4_tools/quantize_nvfp4_experts.py and quantize_nvfp4_dense.py)")
+                             f"(download {NVFP4_REPOS.get(self.model, 'colinb83/Vidu-S3-Avatar-Pro-NVFP4')} from Hugging Face into "
+                             "that folder, or make the files with nvfp4_tools/quantize_nvfp4_experts.py and "
+                             "quantize_nvfp4_dense.py)")
+        if not 0 <= self.headroom_gib <= 64:
+            raise ValueError("headroom_gib must be between 0 and 64")
         if self.placement not in ("auto", "stream", "resident") or self.text_device not in ("cpu", "cuda", "auto"):
             raise ValueError("无效的设备策略")
         if self.attention not in ("auto", "official", "sdpa") or self.precision not in ("quantized", "bf16"):

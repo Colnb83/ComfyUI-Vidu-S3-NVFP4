@@ -16,6 +16,7 @@ class Policy:
     progress: Callable = lambda *_: None
     attention: str = "auto"
     live: bool = False
+    headroom_gib: float = 0.0  # extra VRAM kept free for activations and KV cache (low-VRAM presets)
 
 
 active = ContextVar("vidus3_policy", default=Policy())
@@ -134,6 +135,7 @@ def place(model):
         reserve = max(reserve, (gib + (4 if policy.live else 0)) * 2**30)
     elif backbone and getattr(model, "gemm_backend", None) == "w4a8":
         reserve = max(reserve, 8 * 2**30)
+    reserve += int(policy.headroom_gib * 2**30)
     budget = max(0, free - reserve - max(sizes, default=0))
     resident = 0
     if policy.mode != "stream":
