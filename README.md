@@ -11,6 +11,7 @@ A **speedups** setting on the **Load Model** node, for the Pro models with quant
 | `off` (default) | the original node | – |
 | `fast` | fuses the four tensor-parallel slices of the Pro W4A8 export into whole matrices, and uses larger W4A8 GEMM tiles for big batches | same up to rounding order; no visible difference |
 | `fast+nvfp4` | also runs the 256 routed experts in NVFP4 × NVFP4 on Blackwell's FP4 tensor cores | no perceptible difference in a side-by-side |
+| `fast+nvfp4-all` | also runs the 289 attention and MLP projections in NVFP4 (fastest) | no perceptible difference in a side-by-side |
 
 The Avatar and Editing nodes pick it up from Load Model. Two new example workflows use it: `09_avatar_pro_nvfp4.json` and `10_editing_pro_fast.json`.
 
@@ -27,9 +28,10 @@ All measured on Linux with an RTX PRO 6000 Blackwell (96 GB), PyTorch 2.11 (CUDA
 | Original node | 1.63 | – |
 | fused slices | 1.36 | 1.20× |
 | + larger W4A8 tiles (`fast`) | 1.08 | 1.51× |
-| + NVFP4 experts (`fast+nvfp4`) | **0.87** | **1.87×** |
+| + NVFP4 experts (`fast+nvfp4`) | 0.87 | 1.87× |
+| + NVFP4 projections (`fast+nvfp4-all`) | **0.80** | **2.04×** |
 
-**Whole clip through ComfyUI.** The official 5 s Avatar Pro example, run as a ComfyUI workflow, including the model load on every run:
+**Whole clip through ComfyUI.** The official 5 s Avatar Pro example, run as a ComfyUI workflow, including the model load on every run (measured before the projections were added):
 
 | speedups | seed 42 | seed 43 |
 |---|---|---|
@@ -47,27 +49,41 @@ All measured on Linux with an RTX PRO 6000 Blackwell (96 GB), PyTorch 2.11 (CUDA
 
 The original node plans its blocks for the reported 32 GB card but, with only 28 GiB usable, runs out during the MoE layers. A real 5090 has the full 32 GB, so this is a conservative test. It has not been run on a physical 5090.
 
-**Memory.** With the NVFP4 experts, peak resident backbone memory falls from 85.3 to 80.8 GiB.
+**Memory.** VRAM to keep everything resident (official 5 s example, 512, `fast+nvfp4-all`). The stages run one after another:
+
+| Stage | Peak reserved |
+|---|---|
+| Text encoder (T5Gemma) | 17.3 GiB |
+| Image/audio encoding | 2.9 GiB |
+| Backbone, all blocks resident | 80.7 GiB |
+| Refiner and decode | 22.4 GiB |
+
+The backbone weights are about 75 GiB: 55.9 GiB NVFP4 experts, 6.7 GiB NVFP4 projections and about 12 GiB of layers still in bf16. The original W4A8 backbone peaks at 85.3 GiB. NVFP4 projections are the same size as W4A8 (about 0.56 bytes per parameter), so they add speed, not memory savings. Cards with less VRAM keep fewer blocks resident and stream the rest, as in the 5090 test above.
 
 **Quality.**
 - The fused slices change only the order of floating-point additions.
 - The larger tiles are bit-identical to the fused-slice output.
-- NVFP4 weights are within about 8.8% relative error of the bf16 weights per matrix. On real block-14 activations (3,096 tokens), the expert layer's error against bf16 is 7.6%, against 5.6% for the shipped W4A8.
+- NVFP4 weights are within about 8.8% relative error of the bf16 weights per matrix, for experts and projections alike. On real block-14 activations (3,096 tokens), the expert layer's error against bf16 is 7.6%, against 5.6% for the shipped W4A8.
 - Full clips, compared side by side by eye, showed no perceptible difference.
 
-**Kernel checks.** Both pass: `nvfp4_tools/parts_check.py` (fused-slice kernels against the original per-slice path) and `nvfp4_tools/nvfp4_kernel_check.py` (NVFP4 kernels against a dequantised reference).
+**Kernel checks.** All pass:
+- `nvfp4_tools/parts_check.py`: fused-slice kernels against the original per-slice path.
+- `nvfp4_tools/nvfp4_kernel_check.py`: grouped NVFP4 kernels against a dequantised reference.
+- `nvfp4_tools/nvfp4_dense_check.py`: dense NVFP4 kernels, within 0.2% of the reference on every projection shape and 2.0–2.4× faster than bf16 cuBLAS.
 
-**Where the time goes now.** With all speed-ups on, backbone kernel time is 42% small operations (norms, copies, KV concatenation), 20% NVFP4 expert GEMMs, 15% attention, 14% dense W4A8 GEMMs and 5% bf16 GEMMs. Fusing the small operations is the next target.
+**Where the time goes now.** With `fast+nvfp4-all`, backbone kernel time is about 45% small operations (norms, copies, KV concatenation), 21% NVFP4 expert GEMMs, 17% attention, 7% NVFP4 projection GEMMs, 5% bf16 GEMMs, 3% activation quantization and 2% routing. Fusing the small operations is the next target.
 
 ## Use
 
 1. Install this fork the same way as the original node (see below), on a Blackwell GPU (sm_120 or sm_100) with Triton 3.6 or newer.
-2. Download the original Vidu S3 Pro weights as usual. For NVFP4 on Avatar Pro, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, next to `quantized/`.
+2. Download the original Vidu S3 Pro weights as usual. For NVFP4 on Avatar Pro, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, next to `quantized/`. It holds both the experts and the projections.
 3. In **Load Model**, pick a Pro model and set `speedups`, or open example workflow 09 or 10.
 
-NVFP4 experts for Editing Pro are being converted. To make them yourself from the bf16 export, run `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <model folder>/editing-pro/backbone/nvfp4`, which takes about 3 minutes on one card.
+NVFP4 experts for Editing Pro are being converted. To make them yourself from the bf16 export, run:
+- `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <model folder>/editing-pro/backbone/nvfp4` (about 3 minutes on one card).
+- `python nvfp4_tools/quantize_nvfp4_dense.py <backbone dir with bf16/ and quantized/> <same nvfp4 dir>` (about 20 seconds).
 
-The environment variables `VIDU_MERGE_SLICES=1`, `VIDU_GEMM_TILES=1` and `VIDU_NVFP4_EXPERTS=<dir>` still work for scripts. The tools in `nvfp4_tools/` take `VIDU_MODEL_ROOT=<models/Vidu-S3>`:
+The environment variables `VIDU_MERGE_SLICES=1`, `VIDU_GEMM_TILES=1`, `VIDU_NVFP4_EXPERTS=<dir>` and `VIDU_NVFP4_DENSE=<dir>` still work for scripts. The tools in `nvfp4_tools/` take `VIDU_MODEL_ROOT=<models/Vidu-S3>`:
 - `render_avatar.py` and `render_edit.py`: command-line renders.
 - `profile_backbone.py`: kernel breakdown.
 - `sim_card.py`: the small-card test above.
