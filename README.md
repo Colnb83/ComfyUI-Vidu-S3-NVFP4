@@ -4,36 +4,75 @@
 
 ## What it adds
 
-These are the backbone denoise step times for Avatar Pro on one RTX PRO 6000 Blackwell (96 GB), with all blocks resident. The test uses the official 5 s example, timing the mean of steps 1–10:
+A **speedups** setting on the **Load Model** node, for the Pro models with quantized weights on one GPU:
 
-| Setting | s/step | Output |
+| speedups | What it does | Output |
+|---|---|---|
+| `off` (default) | the original node | – |
+| `fast` | fuses the four tensor-parallel slices of the Pro W4A8 export into whole matrices, and uses larger W4A8 GEMM tiles for big batches | same up to rounding order; no visible difference |
+| `fast+nvfp4` | also runs the 256 routed experts in NVFP4 × NVFP4 on Blackwell's FP4 tensor cores | no perceptible difference in a side-by-side |
+
+The Avatar and Editing nodes pick it up from Load Model. Two new example workflows use it: `09_avatar_pro_nvfp4.json` and `10_editing_pro_fast.json`.
+
+## Results
+
+All measured on Linux with an RTX PRO 6000 Blackwell (96 GB), PyTorch 2.11 (CUDA 13.0) and Triton 3.6.
+
+![Avatar Pro backbone step time](docs/step_time_card.png)
+
+**Backbone step time.** Avatar Pro, official 5 s example, 512, all blocks resident, mean of denoise steps 1–10:
+
+| Setting | s/step | vs original |
 |---|---|---|
 | Original node | 1.63 | – |
-| `VIDU_MERGE_SLICES=1` | 1.36 | rounding-order drift only, no visible difference |
-| + `VIDU_GEMM_TILES=1` | 1.08 | bit-identical to the row above |
-| + `VIDU_NVFP4_EXPERTS=<dir>` | **0.87** | no perceptible difference in a side-by-side |
+| fused slices | 1.36 | 1.20× |
+| + larger W4A8 tiles (`fast`) | 1.08 | 1.51× |
+| + NVFP4 experts (`fast+nvfp4`) | **0.87** | **1.87×** |
 
-The NVFP4 experts also lower peak backbone memory from 85.3 to 80.8 GiB.
+**Whole clip through ComfyUI.** The official 5 s Avatar Pro example, run as a ComfyUI workflow, including the model load on every run:
+
+| speedups | seed 42 | seed 43 |
+|---|---|---|
+| `off` | 54.2 s | 48.6 s |
+| `fast+nvfp4` | 42.1 s | 40.1 s |
+
+**Higher resolutions** (5.5 s clip, blocks streamed, `fast+nvfp4`): 720p in 269 s and 1080p in 522 s. The same 720p clip with the shipped W4A8 experts took 324 s, but on the second card, which also drives a display, so treat that gap as approximate.
+
+**Small card, simulated RTX 5090 with 64 GB RAM.** Run on the 96 GB card with a hard 28 GiB VRAM cap, the card reported to the node as 32 GB (`nvfp4_tools/sim_card.py`), and host RAM capped at 54 GB. Blocks stream from the SSD. Avatar Pro, official 5 s example, 512:
+
+| speedups | Result | Time per chunk (3 steps) | Peak RAM | Peak VRAM |
+|---|---|---|---|---|
+| `fast+nvfp4` | finished in 130 s | 8.6 s | 38 GB | 28 GiB (cap) |
+| `off` | out of VRAM at chunk 7 of 11 | 10.5 s | – | over 28 GiB |
+
+The original node plans its blocks for the reported 32 GB card but, with only 28 GiB usable, runs out during the MoE layers. A real 5090 has the full 32 GB, so this is a conservative test. It has not been run on a physical 5090.
+
+**Memory.** With the NVFP4 experts, peak resident backbone memory falls from 85.3 to 80.8 GiB.
+
+**Quality.**
+- The fused slices change only the order of floating-point additions.
+- The larger tiles are bit-identical to the fused-slice output.
+- NVFP4 weights are within about 8.8% relative error of the bf16 weights per matrix. On real block-14 activations (3,096 tokens), the expert layer's error against bf16 is 7.6%, against 5.6% for the shipped W4A8.
+- Full clips, compared side by side by eye, showed no perceptible difference.
+
+**Kernel checks.** Both pass: `nvfp4_tools/parts_check.py` (fused-slice kernels against the original per-slice path) and `nvfp4_tools/nvfp4_kernel_check.py` (NVFP4 kernels against a dequantised reference).
+
+**Where the time goes now.** With all speed-ups on, backbone kernel time is 42% small operations (norms, copies, KV concatenation), 20% NVFP4 expert GEMMs, 15% attention, 14% dense W4A8 GEMMs and 5% bf16 GEMMs. Fusing the small operations is the next target.
 
 ## Use
 
 1. Install this fork the same way as the original node (see below), on a Blackwell GPU (sm_120 or sm_100) with Triton 3.6 or newer.
-2. Download the original Vidu S3 Pro weights as usual. For NVFP4, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4).
-3. Start ComfyUI with:
+2. Download the original Vidu S3 Pro weights as usual. For NVFP4 on Avatar Pro, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, next to `quantized/`.
+3. In **Load Model**, pick a Pro model and set `speedups`, or open example workflow 09 or 10.
 
-```bash
-VIDU_MERGE_SLICES=1 VIDU_GEMM_TILES=1 VIDU_NVFP4_EXPERTS=/path/to/Vidu-S3-Avatar-Pro-NVFP4 python main.py
-```
+NVFP4 experts for Editing Pro are being converted. To make them yourself from the bf16 export, run `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <model folder>/editing-pro/backbone/nvfp4`, which takes about 3 minutes on one card.
 
-`VIDU_NVFP4_EXPERTS` applies to Avatar Pro only. To make NVFP4 experts from another bf16 Pro export, run `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <out dir>`, which takes about 3 minutes on one card.
+The environment variables `VIDU_MERGE_SLICES=1`, `VIDU_GEMM_TILES=1` and `VIDU_NVFP4_EXPERTS=<dir>` still work for scripts. The tools in `nvfp4_tools/` take `VIDU_MODEL_ROOT=<models/Vidu-S3>`:
+- `render_avatar.py` and `render_edit.py`: command-line renders.
+- `profile_backbone.py`: kernel breakdown.
+- `sim_card.py`: the small-card test above.
 
-Kernel checks:
-- `python nvfp4_tools/parts_check.py`
-- `python nvfp4_tools/nvfp4_kernel_check.py`
-
-To profile, set `VIDU_MODEL_ROOT=<models/Vidu-S3>` and run `python nvfp4_tools/profile_backbone.py`.
-
-Status: tested on Linux with one RTX PRO 6000 Blackwell, PyTorch 2.11 (CUDA 13.0) and Triton 3.6. It is not tested on Windows or on 32 GB cards. With the NVFP4 experts, Avatar Pro needs about 81 GiB to stay fully resident; smaller cards fall back to the node's block streaming.
+Not yet tested: Windows, and a physical 32 GB card.
 
 ## Licence
 

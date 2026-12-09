@@ -54,7 +54,7 @@ job = replace(example(model, Path(os.environ["VIDU_MODEL_ROOT"]), out, duration=
 run(job, progress=progress)
 
 KINDS = (
-    ("moe grouped gemm (W4A8)", ("grouped_matmul",)),
+    ("moe grouped gemm (W4A8 / NVFP4)", ("grouped_matmul", "grouped_nvfp4_matmul")),
     ("dense gemm (W4A8)", ("packed_matmul",)),
     ("activation quantize", ("quantize_rows", "quantize_expert_rows", "quantize_grouped_rows")),
     ("moe routing/combine", ("count_routes", "prefix_routes", "scatter_routes", "combine_routes", "topk", "sort")),
