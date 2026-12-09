@@ -64,7 +64,7 @@ Avatar Pro, full official example (30 s, 768×1376), `fast+nvfp4-all`, vram pres
 
 Editing Pro, full official edit (30 s, 832×1248), same setup: **finished in 1,358 s**. The process peaked at 27.6 GiB, 7 of 29 blocks stayed on the GPU and each backbone step took about 6.3 s.
 
-Without the preset's 2 GiB headroom, the Avatar Pro the same run ran out of memory at chunk 7. That's when Avatar's 19-frame window fills and the attention cache reaches full size. The original node fails at the same point, as in the 5 s test below.
+Without the preset's 2 GiB headroom, the same Avatar Pro run ran out of memory at chunk 7. That's when Avatar's 19-frame window fills and the attention cache reaches full size. The original node fails at the same point, as in the 5 s test below.
 
 Earlier test, official example cut to 5 s, 28 GiB PyTorch cap, before the projections were in NVFP4:
 
