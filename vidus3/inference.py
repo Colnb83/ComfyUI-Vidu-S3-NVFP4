@@ -220,6 +220,24 @@ def distributed(job, timeline, components, check, progress):
     return json.loads(job.output.with_suffix(".json").read_text(encoding="utf8"))
 
 
+class _speedups:
+    """Set the fork's speed-up switches for one run and restore the previous values afterwards.
+
+    "off" leaves the environment alone, so VIDU_* variables set outside still work as before."""
+    def __init__(self, job):
+        self.values = {} if job.speedups == "off" else {"VIDU_MERGE_SLICES": "1", "VIDU_GEMM_TILES": "1",
+                                                         "VIDU_NVFP4_EXPERTS": str(job.nvfp4_folder()) if job.speedups == "fast+nvfp4" else None}
+
+    def __enter__(self):
+        self.saved = {k: os.environ.get(k) for k in self.values}
+        for k, v in self.values.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def __exit__(self, *exc):
+        for k, v in self.saved.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
 def run(job: Request, *, check=lambda: None, progress=lambda *_: None, preview=None):
     """Execute in-process by default. No CLI, service, or remote video generation."""
     check()
@@ -240,7 +258,8 @@ def run(job: Request, *, check=lambda: None, progress=lambda *_: None, preview=N
         progress("preflight", 1, 1)
         if job.multi:
             return distributed(job, timeline, components, check, progress)
-        return _execute(job, timeline, components, check, progress, preview)
+        with _speedups(job):
+            return _execute(job, timeline, components, check, progress, preview)
     finally:
         try:
             gc.collect()

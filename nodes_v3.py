@@ -13,7 +13,7 @@ import folder_paths
 from comfy_api.latest import ComfyExtension, io, ui, InputImpl, Types
 
 from .vidus3 import weights
-from .vidus3.request import Request, RESOLUTIONS, example
+from .vidus3.request import Request, RESOLUTIONS, SPEEDUPS, example
 from .vidus3.engine.timeline import AvatarReferenceChange, parse_prompt_timeline
 from .vidus3.inference import run, GPU_LOCK, publish_pair
 
@@ -49,6 +49,7 @@ class ModelSelection:
     precision: str = "quantized"
     multi: bool = False
     gpu: int = 0
+    speedups: str = "off"
 
 
 def schema(name, title, inputs, outputs, **kwargs):
@@ -80,7 +81,11 @@ class LoadModel(io.ComfyNode):
             combo("text_device", ["auto", "cpu", "cuda"], advanced=True),
             combo("precision", ["quantized", "bf16"], advanced=True),
             combo("devices", ["single", "nccl-4"], advanced=True),
-            io.Int.Input("gpu", default=0, min=0, max=63, advanced=True)
+            io.Int.Input("gpu", default=0, min=0, max=63, advanced=True),
+            combo("speedups", SPEEDUPS, default="off",
+                  tooltip="Pro, quantized, single GPU only. fast: fused tensor-parallel slices and larger W4A8 tiles "
+                          "(no visible change). fast+nvfp4: also run the routed experts in NVFP4 on Blackwell, from "
+                          "<model folder>/<model>/backbone/nvfp4. off: original behaviour."),
         ], [Model.Output(display_name="model")],
         description="按需加载。节点仅在生成时分配 GPU；不会下载模型、启动桌面程序或调用外部视频服务。")
 
@@ -92,12 +97,12 @@ class LoadModel(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, directory, placement="auto", attention="auto", text_device="auto",
-                precision="quantized", devices="single", gpu=0):
+                precision="quantized", devices="single", gpu=0, speedups="off"):
         paths=roots()
         if directory not in paths or model not in weights.MODELS:
             raise ValueError("请选择已注册的模型目录或刷新节点列表")
         return io.NodeOutput(ModelSelection(model, paths[directory], placement, attention,
-                                            text_device, precision, devices=="nccl-4", gpu))
+                                            text_device, precision, devices=="nccl-4", gpu, speedups))
 
 
 class InspectModel(io.ComfyNode):
