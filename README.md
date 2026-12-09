@@ -13,7 +13,7 @@ A **speedups** setting on the **Load Model** node, for the Pro models with quant
 | `fast+nvfp4` | also runs the 256 routed experts in NVFP4 × NVFP4 on Blackwell's FP4 tensor cores | no perceptible difference in a side-by-side |
 | `fast+nvfp4-all` | also runs the 289 attention and MLP projections in NVFP4 (fastest) | no perceptible difference in a side-by-side |
 
-The Avatar and Editing nodes pick it up from Load Model. Two new example workflows use it: `09_avatar_pro_nvfp4.json` and `10_editing_pro_fast.json`.
+The Avatar and Editing nodes pick it up from Load Model. Two new example workflows use it: `09_avatar_pro_nvfp4.json` and `10_editing_pro_nvfp4.json`.
 
 ## Results
 
@@ -37,6 +37,16 @@ All measured on Linux with an RTX PRO 6000 Blackwell (96 GB), PyTorch 2.11 (CUDA
 |---|---|---|
 | `off` | 54.2 s | 48.6 s |
 | `fast+nvfp4` | 42.1 s | 40.1 s |
+
+**Editing Pro.** Official Editing Pro example, one card, all blocks resident, seed 42, mean of denoise steps 1–10. The whole-edit time includes the model load, encoders and decoder:
+
+| speedups | s/step | Whole edit |
+|---|---|---|
+| `off` (original node) | 0.54 | 213 s |
+| `fast` | 0.47 | 214 s |
+| `fast+nvfp4-all` | **0.26 (2.08×)** | **177 s** |
+
+Editing Pro has 28 NVFP4 expert blocks and 173 NVFP4 projections. A side-by-side with the original showed no perceptible difference.
 
 **Higher resolutions** (5.5 s clip, blocks streamed, `fast+nvfp4`): 720p in 269 s and 1080p in 522 s. The same 720p clip with the shipped W4A8 experts took 324 s, but on the second card, which also drives a display, so treat that gap as approximate.
 
@@ -76,11 +86,11 @@ The backbone weights are about 75 GiB: 55.9 GiB NVFP4 experts, 6.7 GiB NVFP4 pro
 ## Use
 
 1. Install this fork the same way as the original node (see below), on a Blackwell GPU (sm_120 or sm_100) with Triton 3.6 or newer.
-2. Download the original Vidu S3 Pro weights as usual. For NVFP4 on Avatar Pro, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, next to `quantized/`. It holds both the experts and the projections.
+2. Download the original Vidu S3 Pro weights as usual. For NVFP4 on Avatar Pro, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, next to `quantized/`. It holds both the experts and the projections. For Editing Pro, download [colinb83/Vidu-S3-Editing-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Editing-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/editing-pro/backbone/nvfp4/` in the same way.
 3. In **Load Model**, pick a Pro model and set `speedups`, or open example workflow 09 or 10.
 
-NVFP4 experts for Editing Pro are being converted. To make them yourself from the bf16 export, run:
-- `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <model folder>/editing-pro/backbone/nvfp4` (about 3 minutes on one card).
+To make the NVFP4 files yourself from the bf16 export (Avatar Pro or Editing Pro), run:
+- `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <model folder>/<model>/backbone/nvfp4` (about 3 minutes on one card).
 - `python nvfp4_tools/quantize_nvfp4_dense.py <backbone dir with bf16/ and quantized/> <same nvfp4 dir>` (about 20 seconds).
 
 The environment variables `VIDU_MERGE_SLICES=1`, `VIDU_GEMM_TILES=1`, `VIDU_NVFP4_EXPERTS=<dir>` and `VIDU_NVFP4_DENSE=<dir>` still work for scripts. The tools in `nvfp4_tools/` take `VIDU_MODEL_ROOT=<models/Vidu-S3>`:
