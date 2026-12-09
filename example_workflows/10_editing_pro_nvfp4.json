@@ -4,14 +4,14 @@
   "nodes": [
     {
       "id": 1,
-      "type": "T8ViduS3LoadModel",
+      "type": "T8ViduS3LoadEditingProNVFP4",
       "pos": [
         20,
         0
       ],
       "size": [
         355,
-        305
+        160
       ],
       "flags": {},
       "order": 0,
@@ -30,18 +30,13 @@
       "properties": {
         "cnr_id": "comfyui-vidu-s3-t8",
         "ver": "0.2.0",
-        "Node name for S&R": "T8ViduS3LoadModel"
+        "Node name for S&R": "T8ViduS3LoadEditingProNVFP4"
       },
       "widgets_values": [
-        "editing-pro",
         "1 · Vidu-S3",
         "auto",
-        "auto",
-        "auto",
-        "quantized",
-        "single",
-        0,
-        "fast+nvfp4-all"
+        "fastest available",
+        0
       ],
       "color": "#432635",
       "bgcolor": "#332632"
@@ -251,7 +246,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "Weights go in ComfyUI/models/Vidu-S3 (or a registered vidu_s3 folder). Needs one Blackwell GPU (RTX PRO 6000 / RTX 50) with about 85 GB free for resident Pro, or set placement to stream on smaller cards. Results go to output/ViduS3 as an MP4 plus a JSON report.\n\nLoad Model › speedups = fast+nvfp4-all (NVFP4 experts and projections). Put the files from huggingface.co/colinb83/Vidu-S3-Editing-Pro-NVFP4 in editing-pro/backbone/nvfp4, next to quantized/. This takes Editing Pro from 0.54 to 0.26 s per denoise step. Without them, use speedups = fast. Upload a source video and edit the instruction, then run."
+        "Weights go in ComfyUI/models/Vidu-S3. Put the NVFP4 files from huggingface.co/colinb83/Vidu-S3-Editing-Pro-NVFP4 in editing-pro/backbone/nvfp4, next to quantized/. Needs a Blackwell GPU. Results go to output/ViduS3 as an MP4 plus a JSON report. Upload a source video and edit the instruction, then run.\n\nLoad Editing Pro (NVFP4) › speedups = fastest available uses NVFP4 experts and projections when the files are there (0.54 → 0.26 s per denoise step on an RTX PRO 6000). vram = auto plans from free memory; choose 96 GB to keep everything resident."
       ],
       "title": "Vidu S3 · 10 Editing Pro, fast (fork)"
     }

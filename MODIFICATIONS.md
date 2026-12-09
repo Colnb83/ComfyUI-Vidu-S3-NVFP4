@@ -19,7 +19,7 @@ This product is based on Vidu S3. This fork is based on [T8mars/Comfyui-Vidu-S3-
 - **Load Model › speedups** (`off` by default, `fast`, `fast+nvfp4`, `fast+nvfp4-all`) sets the switches above for one run and restores them afterwards. Changed files: `nodes_v3.py`, `vidus3/request.py` (validation; NVFP4 experts are read from `<model folder>/<model>/backbone/nvfp4`) and `vidus3/inference.py`.
 - **Load Avatar Pro (NVFP4)** and **Load Editing Pro (NVFP4)** nodes (`nodes_v3.py`): a fixed model, a `vram` preset and `speedups = fastest available`.
 - `headroom_gib` (default 0, original behaviour): extra VRAM that block placement keeps free. The 32 GB preset sets 2 GiB so Avatar Pro's attention cache fits once its window fills. Changed files: `engine/placement.py`, `vidus3/request.py` and `vidus3/inference.py`. The run report now records `speedups` and `headroom_gib`.
-- Example workflows `09_avatar_pro_nvfp4.json`, `10_editing_pro_nvfp4.json` and `11_avatar_pro_32gb.json`.
+- Example workflows `09_avatar_pro_nvfp4.json`, `10_editing_pro_nvfp4.json`, `11_avatar_pro_32gb.json` and `12_editing_pro_32gb.json`.
 - `nvfp4_tools/`: the conversion tool, kernel checks, the quality study, the profiling scripts, command-line renders and the small-card simulation.
 
 ## Modifications by the T8star node (T8mars/Comfyui-Vidu-S3-T8), English translation
