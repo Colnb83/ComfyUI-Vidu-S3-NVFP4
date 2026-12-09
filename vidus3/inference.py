@@ -226,7 +226,8 @@ class _speedups:
     "off" leaves the environment alone, so VIDU_* variables set outside still work as before."""
     def __init__(self, job):
         self.values = {} if job.speedups == "off" else {"VIDU_MERGE_SLICES": "1", "VIDU_GEMM_TILES": "1",
-                                                         "VIDU_NVFP4_EXPERTS": str(job.nvfp4_folder()) if job.speedups == "fast+nvfp4" else None}
+                                                         "VIDU_NVFP4_EXPERTS": str(job.nvfp4_folder()) if "nvfp4" in job.speedups else None,
+                                                         "VIDU_NVFP4_DENSE": str(job.nvfp4_folder()) if job.speedups == "fast+nvfp4-all" else None}
 
     def __enter__(self):
         self.saved = {k: os.environ.get(k) for k in self.values}

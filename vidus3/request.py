@@ -12,7 +12,7 @@ from .weights import MODELS
 
 RESOLUTIONS = ("512", "384", "768", "360p", "480p", "540p", "720p", "1080p")
 # Fork addition: single-GPU speed-ups for the Pro W4A8 models (see MODIFICATIONS.md). "off" is the original behaviour.
-SPEEDUPS = ("off", "fast", "fast+nvfp4")
+SPEEDUPS = ("off", "fast", "fast+nvfp4", "fast+nvfp4-all")
 ASSETS = Path(__file__).parent / "assets"
 LABEL = re.compile(r"<Image(\d+)>", re.I)
 
@@ -79,10 +79,13 @@ class Request:
             raise ValueError(f"Unknown speedups setting {self.speedups!r}; choose one of {', '.join(SPEEDUPS)}")
         if self.speedups != "off" and (self.variant != "pro" or self.precision != "quantized" or self.multi):
             raise ValueError("Speed-ups apply to the Pro models with quantized weights on a single GPU; set speedups to off")
-        if self.speedups == "fast+nvfp4" and not (self.nvfp4_folder() / "experts.index.json").is_file():
-            raise ValueError(f"No NVFP4 experts for {self.model}: expected {self.nvfp4_folder()}/experts.index.json "
+        needed = {"fast+nvfp4": ("experts",), "fast+nvfp4-all": ("experts", "dense")}.get(self.speedups, ())
+        missing = [part for part in needed if not (self.nvfp4_folder() / f"{part}.index.json").is_file()]
+        if missing:
+            raise ValueError(f"No NVFP4 {' and '.join(missing)} weights for {self.model}: expected "
+                             f"{', '.join(str(self.nvfp4_folder() / (p + '.index.json')) for p in missing)} "
                              "(for avatar-pro, download colinb83/Vidu-S3-Avatar-Pro-NVFP4 there; otherwise make them with "
-                             "nvfp4_tools/quantize_nvfp4_experts.py)")
+                             "nvfp4_tools/quantize_nvfp4_experts.py and quantize_nvfp4_dense.py)")
         if self.placement not in ("auto", "stream", "resident") or self.text_device not in ("cpu", "cuda", "auto"):
             raise ValueError("无效的设备策略")
         if self.attention not in ("auto", "official", "sdpa") or self.precision not in ("quantized", "bf16"):

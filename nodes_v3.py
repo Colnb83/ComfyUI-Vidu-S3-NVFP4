@@ -84,8 +84,9 @@ class LoadModel(io.ComfyNode):
             io.Int.Input("gpu", default=0, min=0, max=63, advanced=True),
             combo("speedups", SPEEDUPS, default="off",
                   tooltip="Pro, quantized, single GPU only. fast: fused tensor-parallel slices and larger W4A8 tiles "
-                          "(no visible change). fast+nvfp4: also run the routed experts in NVFP4 on Blackwell, from "
-                          "<model folder>/<model>/backbone/nvfp4. off: original behaviour."),
+                          "(no visible change). fast+nvfp4: also run the routed experts in NVFP4 on Blackwell. "
+                          "fast+nvfp4-all: experts and the attention/MLP projections in NVFP4 (fastest). NVFP4 weights "
+                          "are read from <model folder>/<model>/backbone/nvfp4. off: original behaviour."),
         ], [Model.Output(display_name="model")],
         description="按需加载。节点仅在生成时分配 GPU；不会下载模型、启动桌面程序或调用外部视频服务。")
 
