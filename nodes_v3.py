@@ -50,6 +50,7 @@ class ModelSelection:
     multi: bool = False
     gpu: int = 0
     speedups: str = "off"
+    headroom_gib: float = 0.0
 
 
 def schema(name, title, inputs, outputs, **kwargs):
@@ -104,6 +105,69 @@ class LoadModel(io.ComfyNode):
             raise ValueError("请选择已注册的模型目录或刷新节点列表")
         return io.NodeOutput(ModelSelection(model, paths[directory], placement, attention,
                                             text_device, precision, devices=="nccl-4", gpu, speedups))
+
+
+# VRAM presets for the NVFP4 loaders: (placement, text_device, headroom GiB). Blocks that do not fit stream from
+# RAM or disk; headroom keeps room for the Avatar window's KV cache, which grows until the sixth chunk.
+VRAM_PRESETS = {
+    "auto": ("auto", "auto", 0.0),
+    "96 GB (RTX PRO 6000)": ("resident", "cuda", 0.0),
+    "32 GB (RTX 5090)": ("auto", "auto", 2.0),
+}
+FASTEST = "fastest available"
+
+
+def fastest_speedups(root, model):
+    folder = Path(root) / model / "backbone" / "nvfp4"
+    if (folder / "experts.index.json").is_file() and (folder / "dense.index.json").is_file():
+        return "fast+nvfp4-all"
+    return "fast+nvfp4" if (folder / "experts.index.json").is_file() else "fast"
+
+
+class _LoadProNVFP4(io.ComfyNode):
+    MODEL = ""
+    TITLE = ""
+
+    @classmethod
+    def define_schema(cls):
+        return schema(cls.__name__, cls.TITLE, [
+            combo("directory", roots(), tooltip="ComfyUI/models/Vidu-S3, or a vidu_s3 folder in extra_model_paths.yaml"),
+            combo("vram", list(VRAM_PRESETS), default="auto",
+                  tooltip="Your card's memory. Smaller presets keep fewer blocks on the GPU and stream the rest "
+                          "from RAM or disk, and leave headroom for the attention cache. auto plans from free VRAM."),
+            combo("speedups", [FASTEST, *SPEEDUPS], default=FASTEST,
+                  tooltip="fastest available: fast+nvfp4-all when the NVFP4 files are in "
+                          f"<model folder>/{cls.MODEL}/backbone/nvfp4, otherwise fast. NVFP4 needs a Blackwell GPU."),
+            io.Int.Input("gpu", default=0, min=0, max=63, advanced=True),
+        ], [Model.Output(display_name="model")],
+        description=f"Load Vidu S3 {cls.TITLE.split(' (')[0].replace('Load ', '')} with the NVFP4 speed-ups and a "
+                    "VRAM preset. Connect to the matching Avatar or Editing node.")
+
+    @classmethod
+    def fingerprint_inputs(cls, directory=None, **kwargs):
+        path = roots().get(directory)
+        return str(path) if path is not None else None
+
+    @classmethod
+    def execute(cls, directory, vram="auto", speedups=FASTEST, gpu=0):
+        paths = roots()
+        if directory not in paths:
+            raise ValueError("Choose a registered model folder, or refresh the node list")
+        placement, text_device, headroom = VRAM_PRESETS[vram]
+        if speedups == FASTEST:
+            speedups = fastest_speedups(paths[directory], cls.MODEL)
+        return io.NodeOutput(ModelSelection(cls.MODEL, paths[directory], placement, "auto", text_device,
+                                            "quantized", False, gpu, speedups, headroom))
+
+
+class LoadAvatarProNVFP4(_LoadProNVFP4):
+    MODEL = "avatar-pro"
+    TITLE = "Load Avatar Pro (NVFP4)"
+
+
+class LoadEditingProNVFP4(_LoadProNVFP4):
+    MODEL = "editing-pro"
+    TITLE = "Load Editing Pro (NVFP4)"
 
 
 class InspectModel(io.ComfyNode):
@@ -382,7 +446,7 @@ class Live(io.ComfyNode):
         return io.NodeOutput(ticket,status,ui={"vidu_live":[ticket],"text":[status]})
 
 
-NODES=[LoadModel, InspectModel, PromptTimeline, ReferenceEvent, Avatar, Editing, Example, Save, Release, Live]
+NODES=[LoadModel, LoadAvatarProNVFP4, LoadEditingProNVFP4, InspectModel, PromptTimeline, ReferenceEvent, Avatar, Editing, Example, Save, Release, Live]
 
 
 class ViduExtension(ComfyExtension):

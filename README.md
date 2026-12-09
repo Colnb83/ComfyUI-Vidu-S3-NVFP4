@@ -13,7 +13,15 @@ A **speedups** setting on the **Load Model** node, for the Pro models with quant
 | `fast+nvfp4` | also runs the 256 routed experts in NVFP4 × NVFP4 on Blackwell's FP4 tensor cores | no perceptible difference in a side-by-side |
 | `fast+nvfp4-all` | also runs the 289 attention and MLP projections in NVFP4 (fastest) | no perceptible difference in a side-by-side |
 
-The Avatar and Editing nodes pick it up from Load Model. Two new example workflows use it: `09_avatar_pro_nvfp4.json` and `10_editing_pro_nvfp4.json`.
+The Avatar and Editing nodes pick it up from Load Model.
+
+Two simpler loaders do the same with fewer choices: **Load Avatar Pro (NVFP4)** and **Load Editing Pro (NVFP4)**.
+- `speedups = fastest available` picks `fast+nvfp4-all` when the NVFP4 files are present, otherwise `fast`.
+- `vram` is `auto`, `96 GB (RTX PRO 6000)` (everything resident) or `32 GB (RTX 5090)` (streams blocks and keeps 2 GiB of headroom for the attention cache).
+
+**Requirements:** a Blackwell GPU (FP4 tensor cores) with 32 GB or more, and Triton 3.6+.
+
+Example workflows: `09_avatar_pro_nvfp4.json`, `10_editing_pro_nvfp4.json` and `11_avatar_pro_32gb.json`.
 
 ## Results
 
@@ -50,7 +58,13 @@ Editing Pro has 28 NVFP4 expert blocks and 173 NVFP4 projections. A side-by-side
 
 **Higher resolutions** (5.5 s clip, blocks streamed, `fast+nvfp4`): 720p in 269 s and 1080p in 522 s. The same 720p clip with the shipped W4A8 experts took 324 s, but on the second card, which also drives a display, so treat that gap as approximate.
 
-**Small card, simulated RTX 5090 with 64 GB RAM.** Run on the 96 GB card with a hard 28 GiB VRAM cap, the card reported to the node as 32 GB (`nvfp4_tools/sim_card.py`), and host RAM capped at 54 GB. Blocks stream from the SSD. Avatar Pro, official 5 s example, 512:
+**Small card, simulated RTX 5090 with 64 GB RAM.** Run on the 96 GB card with the card reported to the node as 32 GB (`nvfp4_tools/sim_card.py`), a hard VRAM cap and host RAM capped at 54 GB. Blocks stream from RAM and SSD.
+
+Avatar Pro, full official example (30 s, 768×1376), `fast+nvfp4-all`, vram preset `32 GB` (`nvfp4_tools/lowvram_run.py`), whole process held under 28 GiB including the CUDA context: **finished in 830 s**. The process peaked at 25.8 GiB. 5 of 29 blocks stayed on the GPU, and each of the 61 chunks took about 10.8 s.
+
+Without the preset's 2 GiB headroom, the same run ran out of memory at chunk 7. That's when Avatar's 19-frame window fills and the attention cache reaches full size. The original node fails at the same point, as in the 5 s test below.
+
+Earlier test, official example cut to 5 s, 28 GiB PyTorch cap, before the projections were in NVFP4:
 
 | speedups | Result | Time per chunk (3 steps) | Peak RAM | Peak VRAM |
 |---|---|---|---|---|

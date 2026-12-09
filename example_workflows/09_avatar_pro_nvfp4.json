@@ -4,14 +4,14 @@
   "nodes": [
     {
       "id": 1,
-      "type": "T8ViduS3LoadModel",
+      "type": "T8ViduS3LoadAvatarProNVFP4",
       "pos": [
         20,
         0
       ],
       "size": [
         355,
-        305
+        160
       ],
       "flags": {},
       "order": 0,
@@ -30,18 +30,13 @@
       "properties": {
         "cnr_id": "comfyui-vidu-s3-t8",
         "ver": "0.2.0",
-        "Node name for S&R": "T8ViduS3LoadModel"
+        "Node name for S&R": "T8ViduS3LoadAvatarProNVFP4"
       },
       "widgets_values": [
-        "avatar-pro",
         "1 · Vidu-S3",
         "auto",
-        "auto",
-        "auto",
-        "quantized",
-        "single",
-        0,
-        "fast+nvfp4-all"
+        "fastest available",
+        0
       ],
       "color": "#432635",
       "bgcolor": "#332632"
@@ -289,7 +284,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "Weights go in ComfyUI/models/Vidu-S3 (or a registered vidu_s3 folder). Needs one Blackwell GPU (RTX PRO 6000 / RTX 50) with about 85 GB free for resident Pro, or set placement to stream on smaller cards. Results go to output/ViduS3 as an MP4 plus a JSON report.\n\nLoad Model › speedups = fast+nvfp4-all (NVFP4 experts and projections; fast+nvfp4 = experts only). Put the NVFP4 weights from huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4 in ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4 (next to quantized/). On one RTX PRO 6000 this takes Avatar Pro from 1.63 to 0.80 s per denoise step. Upload a portrait and at least 5 s of speech, then run. Set speedups to off for the original behaviour."
+        "Weights go in ComfyUI/models/Vidu-S3. Put the NVFP4 files from huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4 in avatar-pro/backbone/nvfp4, next to quantized/. Needs a Blackwell GPU. Results go to output/ViduS3 as an MP4 plus a JSON report.\n\nLoad Avatar Pro (NVFP4) › speedups = fastest available uses NVFP4 experts and projections when the files are there (1.63 → 0.80 s per denoise step on an RTX PRO 6000). vram = auto plans from free memory; choose 96 GB to keep everything resident."
       ],
       "title": "Vidu S3 · 09 Avatar Pro, NVFP4 (fork)"
     }
