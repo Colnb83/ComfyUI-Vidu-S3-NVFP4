@@ -55,6 +55,43 @@ def quantize_rows_nvfp4(
 
 
 @triton.jit
+def quantize_rows_nvfp4_chunked(
+    X, CODES, SCALES, ROW_SCALE, K: tl.constexpr, GELU: tl.constexpr, CHUNK: tl.constexpr,
+):
+    """Same output as quantize_rows_nvfp4 for wide rows: pass 1 finds the row amax, pass 2 writes CHUNK pairs at a time."""
+    row = tl.program_id(0).to(tl.int64)
+    amax = tl.zeros((), tl.float32)
+    for start in range(0, K // 2, CHUNK):
+        j = start + tl.arange(0, CHUNK)
+        ok = j < K // 2
+        even = tl.load(X + row * K + 2 * j, ok, other=0).to(tl.float32)
+        odd = tl.load(X + row * K + 2 * j + 1, ok, other=0).to(tl.float32)
+        if GELU:
+            even = 0.5 * even * (1.0 + tl.math.erf(even * 0.7071067811865476))
+            odd = 0.5 * odd * (1.0 + tl.math.erf(odd * 0.7071067811865476))
+        amax = tl.maximum(amax, tl.maximum(tl.max(tl.abs(even), axis=0), tl.max(tl.abs(odd), axis=0)))
+    outer = tl.maximum(amax, 1.0e-12) / (6.0 * 448.0)
+    for start in range(0, K // 2, CHUNK):
+        j = start + tl.arange(0, CHUNK)
+        ok = j < K // 2
+        even = tl.load(X + row * K + 2 * j, ok, other=0).to(tl.float32)
+        odd = tl.load(X + row * K + 2 * j + 1, ok, other=0).to(tl.float32)
+        if GELU:
+            even = 0.5 * even * (1.0 + tl.math.erf(even * 0.7071067811865476))
+            odd = 0.5 * odd * (1.0 + tl.math.erf(odd * 0.7071067811865476))
+        e2 = tl.reshape(even, (CHUNK // 8, 8))
+        o2 = tl.reshape(odd, (CHUNK // 8, 8))
+        block_amax = tl.maximum(tl.max(tl.abs(e2), axis=1), tl.max(tl.abs(o2), axis=1))
+        scale = (block_amax / 6.0 / outer).to(tl.float8e4nv)
+        sc = tl.maximum(scale.to(tl.float32), 0.001953125)[:, None] * outer
+        codes = _e2m1_code(e2 / sc) | (_e2m1_code(o2 / sc) << 4)
+        tl.store(CODES + row * (K // 2) + j, tl.reshape(codes, (CHUNK,)), ok)
+        b = start // 8 + tl.arange(0, CHUNK // 8)
+        tl.store(SCALES + row * (K // 16) + b, scale, b < K // 16)
+    tl.store(ROW_SCALE + row, outer)
+
+
+@triton.jit
 def grouped_nvfp4_matmul(
     CODES, SCALES, ROW_SCALE, W_CODES, W_SCALES, W_GLOBAL, OUTPUT, ROW_OFFSETS, TILE_OFFSETS,
     EXPERTS: tl.constexpr, N: tl.constexpr, K: tl.constexpr, SEARCH_STEPS: tl.constexpr,
@@ -107,10 +144,16 @@ def quantize_nvfp4_rows(x: Tensor, rows: int, token_indices: Tensor | None, *, g
     row_scale = torch.empty(rows, device=x.device, dtype=torch.float32)
     if rows:
         half = triton.next_power_of_2(k // 2)
-        quantize_rows_nvfp4[(rows,)](
-            x, token_indices if token_indices is not None else row_scale, codes, scales, row_scale,
-            k, token_indices is not None, gelu, half, num_warps=4 if half <= 1024 else 8,
-        )
+        if half > 2048 and token_indices is None:
+            # Wide rows (dense MLP down-projections, K up to 24576): one register tile per row stops being correct.
+            quantize_rows_nvfp4_chunked[(rows,)](x, codes, scales, row_scale, k, gelu, 1024, num_warps=8)
+        else:
+            if half > 2048:
+                raise ValueError("Gathered NVFP4 rows support at most 4096 inputs")
+            quantize_rows_nvfp4[(rows,)](
+                x, token_indices if token_indices is not None else row_scale, codes, scales, row_scale,
+                k, token_indices is not None, gelu, half, num_warps=4 if half <= 1024 else 8,
+            )
     return codes, scales, row_scale
 
 
@@ -144,3 +187,65 @@ def grouped_nvfp4_linear(
                 experts, n, k, experts.bit_length(), 64, 128, 256, num_warps=4, num_stages=3,
             )
     return output
+
+
+@triton.jit
+def nvfp4_matmul(
+    CODES, SCALES, ROW_SCALE, W_CODES, W_SCALES, W_GLOBAL, OUTPUT, M,
+    N: tl.constexpr, K: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr, BLOCK_K: tl.constexpr,
+    GROUP_M: tl.constexpr,
+):
+    """Dense rows [M, K] (NVFP4) times one weight matrix [N, K] (NVFP4); M is runtime so token counts do not recompile."""
+    pid = tl.program_id(0)
+    tiles_m, tiles_n = tl.cdiv(M, BLOCK_M), tl.cdiv(N, BLOCK_N)
+    # Grouped launch order so consecutive programs reuse the same weight tiles from L2.
+    group = pid // (GROUP_M * tiles_n)
+    first_m = group * GROUP_M
+    size_m = tl.minimum(tiles_m - first_m, GROUP_M)
+    tile_m = first_m + (pid % (GROUP_M * tiles_n)) % size_m
+    tile_n = (pid % (GROUP_M * tiles_n)) // size_m
+    rows = tile_m * BLOCK_M + tl.arange(0, BLOCK_M)
+    columns = tile_n * BLOCK_N + tl.arange(0, BLOCK_N)
+    row_ok, column_ok = rows < M, columns < N
+    accumulator = tl.zeros((BLOCK_M, BLOCK_N), tl.float32)
+    for start in range(0, K, BLOCK_K):
+        kb = start // 2 + tl.arange(0, BLOCK_K // 2)
+        ks = start // 16 + tl.arange(0, BLOCK_K // 16)
+        k_ok, s_ok = kb < K // 2, ks < K // 16
+        a = tl.load(CODES + rows[:, None].to(tl.int64) * (K // 2) + kb[None, :], row_ok[:, None] & k_ok[None, :], other=0)
+        a_s = tl.load(SCALES + rows[:, None].to(tl.int64) * (K // 16) + ks[None, :],
+                      row_ok[:, None] & s_ok[None, :], other=0).to(tl.float8e4nv, bitcast=True)
+        b = tl.load(W_CODES + columns[:, None].to(tl.int64) * (K // 2) + kb[None, :], column_ok[:, None] & k_ok[None, :], other=0)
+        b_s = tl.load(W_SCALES + columns[:, None].to(tl.int64) * (K // 16) + ks[None, :],
+                      column_ok[:, None] & s_ok[None, :], other=0).to(tl.float8e4nv, bitcast=True)
+        accumulator = tl.dot_scaled(a, a_s, "e2m1", b.T, b_s, "e2m1", accumulator)
+    row_scale = tl.load(ROW_SCALE + rows, row_ok, other=0)
+    result = accumulator * row_scale[:, None] * tl.load(W_GLOBAL)
+    tl.store(OUTPUT + rows[:, None].to(tl.int64) * N + columns[None, :], result, row_ok[:, None] & column_ok[None, :])
+
+
+def nvfp4_tiles(m: int):
+    """(BLOCK_M, BLOCK_N, BLOCK_K, warps, stages) for the dense NVFP4 GEMM (nvfp4_tools/nvfp4_dense_check.py sweep)."""
+    return (128, 128, 128, 8, 3) if m >= 512 else (64, 128, 256, 4, 3)
+
+
+def nvfp4_linear(x: Tensor, w_codes: Tensor, w_scales: Tensor, w_global: Tensor, *, gelu: bool = False,
+                 tiles=None) -> Tensor:
+    """x [..., K] (bf16) times W [N, K] stored as NVFP4; gelu applies to x before quantization."""
+    n, packed_k = w_codes.shape
+    k = 2 * packed_k
+    if x.shape[-1] != k:
+        raise ValueError(f"Expected {k} input channels, got {x.shape[-1]}")
+    lead = x.shape[:-1]
+    x2 = x.reshape(-1, k).contiguous()
+    m = x2.shape[0]
+    output = torch.empty((m, n), device=x.device, dtype=x.dtype)
+    if m:
+        with torch.cuda.device(x.device):
+            codes, scales, row_scale = quantize_nvfp4_rows(x2, m, None, gelu=gelu)
+            bm, bn, bk, warps, stages = tiles or nvfp4_tiles(m)
+            grid = (triton.cdiv(m, bm) * triton.cdiv(n, bn),)
+            nvfp4_matmul[grid](codes, scales.view(torch.uint8), row_scale, w_codes, w_scales.view(torch.uint8), w_global,
+                               output, m, n, k, bm, bn, bk, 8, num_warps=warps, num_stages=stages)
+    return output.reshape(*lead, n)
+

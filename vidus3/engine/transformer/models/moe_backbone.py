@@ -162,6 +162,9 @@ class ViduS3MoEBackbone(nn.Module):
         # so only one copy of the experts is ever moved to the GPU.
         from ..modules.nvfp4_experts import install
         self.nvfp4_expert_blocks = install(self)
+        # Local addition: VIDU_NVFP4_DENSE swaps the W4A8 attention and MLP projections for NVFP4 the same way.
+        from ..modules.nvfp4_dense import install as install_dense
+        self.nvfp4_dense_layers = install_dense(self)
         from ...placement import place
         place(self)
         self.reset()
