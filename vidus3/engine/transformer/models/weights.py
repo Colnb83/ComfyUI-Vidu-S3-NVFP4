@@ -151,8 +151,12 @@ def resolve_checkpoint(path: str | Path, subfolder: str | None = None) -> tuple[
 
 
 def load_weights(model: nn.Module, path: Path, *, tp_rank: int = 0, tp_size: int = 1,
-                 unused_checkpoint_keys: Collection[str] = ()) -> None:
-    """Read shared tensors or this rank's leading-axis slice; never quantize or repack."""
+                 unused_checkpoint_keys: Collection[str] = (), deferred: Collection[str] = ()) -> None:
+    """Read shared tensors or this rank's leading-axis slice; never quantize or repack.
+
+    deferred (local addition): module prefixes that NVFP4 replaces after loading. Their tensors may be absent from
+    the checkpoint (an nvfp4/rest export); they then stay on the meta device until the NVFP4 modules replace them.
+    """
     expected = model.state_dict()
     rank_keys = set()
     for prefix, module in model.named_modules():
@@ -194,4 +198,12 @@ def load_weights(model: nn.Module, path: Path, *, tp_rank: int = 0, tp_size: int
                 if value.dtype != target.dtype:
                     raise ValueError(f"{name}: expected {target.dtype}, got {value.dtype}")
                 state[name] = value
-    model.load_state_dict(state, strict=True, assign=True)
+    absent = set(expected) - set(state)
+    if not absent:
+        model.load_state_dict(state, strict=True, assign=True)
+        return
+    prefixes = tuple(p + "." for p in deferred)
+    unexpected = sorted(k for k in absent if not k.startswith(prefixes))
+    if unexpected:
+        raise ValueError(f"Missing weights: {', '.join(unexpected[:5])}{' ...' if len(unexpected) > 5 else ''}")
+    model.load_state_dict(state, strict=False, assign=True)

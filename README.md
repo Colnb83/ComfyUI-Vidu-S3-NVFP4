@@ -102,7 +102,7 @@ The backbone weights are about 75 GiB: 55.9 GiB NVFP4 experts, 6.7 GiB NVFP4 pro
 ## Use
 
 1. Install this fork the same way as the original node (see below), on a Blackwell GPU (sm_120 or sm_100) with Triton 3.6 or newer.
-2. Download the original Vidu S3 Pro weights as usual. For NVFP4 on Avatar Pro, also download [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, next to `quantized/`. It holds both the experts and the projections. For Editing Pro, download [colinb83/Vidu-S3-Editing-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Editing-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/editing-pro/backbone/nvfp4/` in the same way.
+2. Download the NVFP4 weights: [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, and [colinb83/Vidu-S3-Editing-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Editing-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/editing-pro/backbone/nvfp4/`. Each repo is a complete backbone: the experts, the projections and, in `rest/`, every other backbone layer copied unchanged from the W4A8 export. With `fast+nvfp4-all` (what the NVFP4 loaders pick) you do not need the original `quantized/` or `bf16/` backbone at all. You still need the shared parts of the original release: `refiner/`, `local/` (text encoder, wav2vec, video VAE), `lightvae/` and, for Avatar, `audio_vae/`. The `off`, `fast` and `fast+nvfp4` settings still need `quantized/`.
 3. In **Load Model**, pick a Pro model and set `speedups`, or open example workflow 09 or 10.
 
 To make the NVFP4 files yourself from the bf16 export (Avatar Pro or Editing Pro), run:

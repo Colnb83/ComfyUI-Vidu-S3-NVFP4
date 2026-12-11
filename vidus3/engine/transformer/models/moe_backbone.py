@@ -146,7 +146,8 @@ class ViduS3MoEBackbone(nn.Module):
             )
             self.final_layer = FinalLayer(hidden, config["video_channels"])
         tp_rank = dist.get_rank(tp_group) if tp_group is not None else 0
-        load_weights(self, self.path, tp_rank=tp_rank, tp_size=tp_size)
+        from ..modules.nvfp4_dense import replaced_prefixes
+        load_weights(self, self.path, tp_rank=tp_rank, tp_size=tp_size, deferred=replaced_prefixes())
         # Load the unchanged checkpoint on CPU, then release its large modulation
         # matrices before moving the remaining weights and small tables to CUDA.
         with torch.no_grad(), torch.autocast("cpu", enabled=False):

@@ -32,6 +32,8 @@ def validate_model(job):
     from .engine.apps.checkpoint_manifest import read_export_manifest
     root = Path(job.root)
     backbone = root / job.model / "backbone" / job.precision
+    if job.speedups == "fast+nvfp4-all" and (job.nvfp4_folder() / "rest" / "config.json").is_file():
+        backbone = job.nvfp4_folder() / "rest"  # self-contained NVFP4: no W4A8 backbone needed
     refiner = root / "refiner" / job.task / "quantized"
     text = root / "local/text_encoder"
     wav = root / "local/wav2vec"
