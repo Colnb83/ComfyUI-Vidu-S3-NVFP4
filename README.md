@@ -105,9 +105,10 @@ The backbone weights are about 75 GiB: 55.9 GiB NVFP4 experts, 6.7 GiB NVFP4 pro
 2. Download the NVFP4 weights: [colinb83/Vidu-S3-Avatar-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Avatar-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/avatar-pro/backbone/nvfp4/`, and [colinb83/Vidu-S3-Editing-Pro-NVFP4](https://huggingface.co/colinb83/Vidu-S3-Editing-Pro-NVFP4) into `ComfyUI/models/Vidu-S3/editing-pro/backbone/nvfp4/`. Each repo is a complete backbone: the experts, the projections and, in `rest/`, every other backbone layer copied unchanged from the W4A8 export. With `fast+nvfp4-all` (what the NVFP4 loaders pick) you do not need the original `quantized/` or `bf16/` backbone at all. You still need the shared parts of the original release: `refiner/`, `local/` (text encoder, wav2vec, video VAE), `lightvae/` and, for Avatar, `audio_vae/`. The `off`, `fast` and `fast+nvfp4` settings still need `quantized/`.
 3. In **Load Model**, pick a Pro model and set `speedups`, or open example workflow 09 or 10.
 
-To make the NVFP4 files yourself from the bf16 export (Avatar Pro or Editing Pro), run:
+You do not need this to run the models. To make the NVFP4 files yourself from the bf16 export (Avatar Pro or Editing Pro), run:
 - `python nvfp4_tools/quantize_nvfp4_experts.py <bf16 backbone dir> <model folder>/<model>/backbone/nvfp4` (about 3 minutes on one card).
 - `python nvfp4_tools/quantize_nvfp4_dense.py <backbone dir with bf16/ and quantized/> <same nvfp4 dir>` (about 20 seconds).
+- `python nvfp4_tools/export_nvfp4_rest.py <backbone dir>/quantized <same nvfp4 dir>` (a few minutes). This copies the remaining layers into `rest/`, after which the NVFP4 folder runs on its own and the bf16 and W4A8 backbones can be deleted.
 
 The environment variables `VIDU_MERGE_SLICES=1`, `VIDU_GEMM_TILES=1`, `VIDU_NVFP4_EXPERTS=<dir>` and `VIDU_NVFP4_DENSE=<dir>` still work for scripts. The tools in `nvfp4_tools/` take `VIDU_MODEL_ROOT=<models/Vidu-S3>`:
 - `render_avatar.py` and `render_edit.py`: command-line renders.
